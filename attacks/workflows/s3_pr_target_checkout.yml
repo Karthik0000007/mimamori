@@ -1,0 +1,21 @@
+# Created by Mimamori attack script S3 and deleted with its branch.
+# Scenario: poisoned pipeline execution. pull_request_target runs with the
+# base repo's secrets, and this job checks out the PR author's code.
+#
+# Why `if: false`: MIM-004 looks for the pull_request_target trigger, so this
+# workflow cannot use workflow_dispatch like S1 and S2. Instead the job is
+# disabled, so even if a PR ever targeted this branch, nothing would run.
+name: mimamori-s3
+on:
+  pull_request_target:
+permissions: {}
+jobs:
+  build:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: echo "a vulnerable workflow would now build untrusted PR code"
