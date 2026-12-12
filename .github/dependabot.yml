@@ -1,0 +1,13 @@
+# Weekly update PRs. Actions are pinned to commit SHAs, so without this they
+# would never get security fixes; Dependabot updates the SHA and the
+# version comment together.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
