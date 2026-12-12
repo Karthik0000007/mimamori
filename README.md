@@ -6,7 +6,9 @@
 
 Mimamori (見守り, "watching over") detects CI/CD supply-chain attacks on a GitHub organization. A collector receives signed org webhooks and stores them in one events table. Detection rules are plain SQL, tested like code: CI blocks any rule that lacks a runbook or fixtures proving that it fires on the attack and stays quiet otherwise. A runner evaluates the rules every 15 seconds and posts alerts to Slack, and Grafana shows how fast detection is. Each rule has a bash attack script that reproduces a real incident in a sandbox org, so detection is proven by real GitHub events, not only by test data.
 
-<!-- Screenshot: add docs/grafana.png (Grafana dashboard), then replace this comment with: ![Grafana dashboard](docs/grafana.png) -->
+![Grafana dashboard](docs/grafana.png)
+
+*The dashboard after the measurement: 11 alerts per rule, from one first run of each attack and the 10 measured runs.*
 <!-- Demo: add docs/demo.gif (one attack script to the Slack alert), then replace this comment with: ![Attack to Slack alert](docs/demo.gif) -->
 
 ## Architecture
@@ -43,16 +45,16 @@ Each rule has a runbook in [runbooks/](runbooks) and alert and no-alert fixtures
 
 ## Results
 
-Not measured yet. The numbers will come from `scripts/measure.sh` (10 runs per scenario against the sandbox org). Time to detect is collector receipt of the webhook to Slack accepting the alert.
+All 40 scripted attacks were detected. The numbers come from `scripts/measure.sh` against the sandbox org, with webhooks reaching a laptop through a Cloudflare quick tunnel. Time to detect is collector receipt of the webhook to Slack accepting the alert. Most of it is waiting for the runner, which runs every 15 seconds. These are scripted attacks in a quiet sandbox, not results from real traffic.
 
-Measured on: (date) · Machine: (machine) · Runs per scenario: 10
+Measured on: 2026-12-12 · Machine: 12th Gen Intel Core i5-12500H, 8 GB RAM, Windows 11 · Runs per scenario: 10
 
 | Scenario | Rule | Runs | Alerts raised | Detection rate | Median time to detect (s) | Worst (s) |
 | --- | --- | --- | --- | --- | --- | --- |
-| S1 | MIM-001 | | | | | |
-| S2 | MIM-002 | | | | | |
-| S3 | MIM-004 | | | | | |
-| S4 | MIM-003 | | | | | |
+| S1 | MIM-001 | 10 | 10 | 100% | 7.0 | 14.0 |
+| S2 | MIM-002 | 10 | 10 | 100% | 8.0 | 15.0 |
+| S3 | MIM-004 | 10 | 10 | 100% | 9.5 | 16.0 |
+| S4 | MIM-003 | 10 | 10 | 100% | 7.0 | 14.0 |
 
 False positives will be counted over one week of my own normal development activity in the sandbox org. That activity is mine, not a real team's, and the count will say so.
 

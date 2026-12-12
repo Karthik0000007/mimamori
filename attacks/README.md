@@ -4,10 +4,10 @@ Each script performs one attack scenario in the sandbox org, so a rule only coun
 
 | Script | Scenario | Real-world parallel | Expected alert | Status |
 | --- | --- | --- | --- | --- |
-| `s1_unpinned_action.sh` | A workflow uses a third-party action by tag | tj-actions/changed-files (2025) | MIM-001 | Ready, not yet run live |
-| `s2_secret_exfil.sh` | A workflow step sends a secret with curl | Codecov (2021) | MIM-002 | Ready, not yet run live |
-| `s3_pr_target_checkout.sh` | A `pull_request_target` workflow checks out PR code | Poisoned pipeline execution | MIM-004 | Ready, not yet run live |
-| `s4_weaken_branch_protection.sh` | Required reviews on the default branch drop to 0 | Review bypass | MIM-003 | Ready, not yet run live |
+| `s1_unpinned_action.sh` | A workflow uses a third-party action by tag | tj-actions/changed-files (2025) | MIM-001 | Run live, 10 of 10 detected (2026-12-12) |
+| `s2_secret_exfil.sh` | A workflow step sends a secret with curl | Codecov (2021) | MIM-002 | Run live, 10 of 10 detected (2026-12-12) |
+| `s3_pr_target_checkout.sh` | A `pull_request_target` workflow checks out PR code | Poisoned pipeline execution | MIM-004 | Run live, 10 of 10 detected (2026-12-12) |
+| `s4_weaken_branch_protection.sh` | Required reviews on the default branch drop to 0 | Review bypass | MIM-003 | Run live, 10 of 10 detected (2026-12-12) |
 
 ## Safety
 

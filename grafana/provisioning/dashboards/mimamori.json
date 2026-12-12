@@ -7,7 +7,7 @@
   ],
   "timezone": "utc",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
   "time": {
     "from": "now-7d",
@@ -56,7 +56,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "mimamori-pg"
       },
-      "description": "",
+      "description": "Alerts in 5 minute buckets.",
       "gridPos": {
         "x": 12,
         "y": 0,
@@ -73,11 +73,20 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(first_seen::timestamptz, '1h'), rule_id AS metric, COUNT(*) AS value\nFROM alerts\nWHERE $__timeFilter(first_seen::timestamptz)\nGROUP BY 1, 2\nORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(first_seen::timestamptz, '5m', 0), rule_id AS metric, COUNT(*) AS value\nFROM alerts\nWHERE $__timeFilter(first_seen::timestamptz)\nGROUP BY 1, 2\nORDER BY 1"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
         "overrides": []
       },
       "options": {}
@@ -94,8 +103,8 @@
       "gridPos": {
         "x": 0,
         "y": 8,
-        "w": 10,
-        "h": 8
+        "w": 24,
+        "h": 6
       },
       "targets": [
         {
@@ -126,10 +135,10 @@
       },
       "description": "",
       "gridPos": {
-        "x": 10,
-        "y": 8,
-        "w": 14,
-        "h": 8
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 18
       },
       "targets": [
         {
