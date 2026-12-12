@@ -64,8 +64,12 @@ for name in web payments-api infra; do
     echo "  added .github/workflows/ci.yml"
   fi
 
-  reviews=$(gh api "repos/$repo/branches/$branch/protection/required_pull_request_reviews" \
-    --jq .required_approving_review_count 2>/dev/null || echo none)
+  # An unprotected branch is a 404, and gh prints that error body on stdout,
+  # so the output is only used when the call succeeds.
+  if ! reviews=$(gh api "repos/$repo/branches/$branch/protection/required_pull_request_reviews" \
+    --jq .required_approving_review_count 2>/dev/null); then
+    reviews=none
+  fi
   if [ "$reviews" = "1" ]; then
     echo "  $branch already requires 1 approving review"
   else
