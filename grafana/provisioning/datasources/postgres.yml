@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: mimamori
+    uid: mimamori-pg
+    type: grafana-postgresql-datasource
+    url: postgres:5432
+    user: mimamori_ro          # read-only role from db/grafana_readonly.sql
+    isDefault: true
+    editable: false
+    jsonData:
+      database: mimamori
+      sslmode: disable         # traffic stays on the docker network
+      postgresVersion: 1700
+    secureJsonData:
+      password: mimamori_ro

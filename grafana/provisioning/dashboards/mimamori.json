@@ -1,0 +1,160 @@
+{
+  "uid": "mimamori",
+  "title": "Mimamori",
+  "tags": [
+    "mimamori",
+    "security"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Alerts per rule",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mimamori-pg"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mimamori-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT rule_id, COUNT(*) AS alerts\nFROM alerts\nWHERE $__timeFilter(first_seen::timestamptz)\nGROUP BY rule_id\nORDER BY rule_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 2,
+      "title": "Alerts over time",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mimamori-pg"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mimamori-pg"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(first_seen::timestamptz, '1h'), rule_id AS metric, COUNT(*) AS value\nFROM alerts\nWHERE $__timeFilter(first_seen::timestamptz)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 3,
+      "title": "Time to detect per rule (seconds)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mimamori-pg"
+      },
+      "description": "Collector receipt of the webhook (events.ingested_at) to Slack accepting the alert (alerts.notified_at). Goal: median under 60 s.",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 10,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mimamori-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT a.rule_id, COUNT(*) AS alerts,\n       ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (a.notified_at::timestamptz - e.ingested_at::timestamptz)))::numeric, 1) AS median_s,\n       ROUND(MAX(EXTRACT(EPOCH FROM (a.notified_at::timestamptz - e.ingested_at::timestamptz)))::numeric, 1) AS worst_s\nFROM alerts a JOIN events e ON e.event_id = a.event_id\nWHERE a.notified_at IS NOT NULL AND $__timeFilter(a.first_seen::timestamptz)\nGROUP BY a.rule_id\nORDER BY a.rule_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "title": "Latest 20 alerts",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mimamori-pg"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 10,
+        "y": 8,
+        "w": 14,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mimamori-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT a.first_seen, a.severity, a.rule_id, a.repo, e.ref, a.actor, e.target, a.notified_at, a.status\nFROM alerts a LEFT JOIN events e ON e.event_id = a.event_id\nORDER BY a.first_seen DESC\nLIMIT 20"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}
