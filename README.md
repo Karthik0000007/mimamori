@@ -130,8 +130,6 @@ runbooks/MIM-NNN.md
 - **Injection into alerts:** attacker-controlled text is escaped before Slack, so a branch named `<!channel>` cannot ping anyone.
 - **Mimamori's own CI:** `pull_request` only, `contents: read`, and actions pinned to commit SHAs, which a test enforces.
 
-The full STRIDE table is in the [design doc](https://claude.ai/artifact/6BCQ1mVktPY61pn4yvgpxd).
-
 ## What I would improve next
 
 - A response engine with playbooks. Safe steps (open an issue) run automatically, and destructive ones (restore protection, disable a workflow) wait for an Approve button in Slack.

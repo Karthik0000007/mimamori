@@ -132,8 +132,6 @@ runbooks/MIM-NNN.md
 - **アラートへのインジェクション:** 攻撃者が書いた文字は、Slack に送る前にエスケープします。`<!channel>` という名前のブランチでも、全員に通知されません。
 - **Mimamori 自身の CI:** `pull_request` だけを使います。権限は `contents: read` です。アクションはコミット SHA で固定して、テストで確認します。
 
-STRIDE の表は [設計書](https://claude.ai/artifact/6BCQ1mVktPY61pn4yvgpxd) にあります。
-
 ## 次に改善したいこと
 
 - プレイブックを持つ対応エンジン。安全な操作（issue を作るなど）は自動で行います。危ない操作（保護を戻す、ワークフローを止めるなど）は、Slack の承認ボタンを待ちます。
