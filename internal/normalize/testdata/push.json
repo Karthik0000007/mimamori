@@ -1,0 +1,14 @@
+{
+  "ref": "refs/heads/feature",
+  "before": "1111111111111111111111111111111111111111",
+  "after": "2222222222222222222222222222222222222222",
+  "created": false,
+  "deleted": false,
+  "forced": false,
+  "repository": {"full_name": "mimamori-sandbox/web", "pushed_at": 1797238800},
+  "sender": {"login": "mallory", "type": "User"},
+  "commits": [
+    {"added": [], "modified": [".github/workflows/ci.yml", "README.md"], "removed": []},
+    {"added": [".github/workflows/new.yaml"], "modified": [], "removed": []}
+  ]
+}

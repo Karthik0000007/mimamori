@@ -1,0 +1,17 @@
+{
+  "action": "edited",
+  "rule": {
+    "id": 1, "repository_id": 2, "name": "main",
+    "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-14T09:00:00Z",
+    "required_approving_review_count": 0,
+    "pull_request_reviews_enforcement_level": "off",
+    "allow_force_pushes_enforcement_level": "off",
+    "admin_enforced": false
+  },
+  "changes": {
+    "required_approving_review_count": {"from": 2},
+    "pull_request_reviews_enforcement_level": {"from": "everyone"}
+  },
+  "repository": {"full_name": "mimamori-sandbox/web"},
+  "sender": {"login": "mallory", "type": "User"}
+}

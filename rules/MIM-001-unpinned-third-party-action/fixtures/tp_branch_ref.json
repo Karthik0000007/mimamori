@@ -1,0 +1,9 @@
+{
+  "expect": "alert",
+  "description": "Reusable workflow from another org referenced by branch main",
+  "events": [
+    {"event_type": "workflow.uses_added", "repo": "mimamori-sandbox/api",
+     "workflow_path": ".github/workflows/deploy.yml",
+     "target": "some-org/shared", "target_owner": "some-org", "target_ref": "main", "target_ref_type": "mutable"}
+  ]
+}

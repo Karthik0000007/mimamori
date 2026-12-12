@@ -1,0 +1,59 @@
+-- One wide table for every source. Only TEXT columns, so the same DDL runs on
+-- SQLite (rule tests) and PostgreSQL (runtime). Timestamps are RFC 3339 UTC in
+-- the fixed form 2006-01-02T15:04:05Z, so comparing them as text sorts by time.
+CREATE TABLE IF NOT EXISTS events (
+  event_id          TEXT PRIMARY KEY,
+  ts                TEXT NOT NULL,
+  ingested_at       TEXT NOT NULL,
+  source            TEXT NOT NULL,
+  event_type        TEXT NOT NULL,
+  action            TEXT,
+  actor             TEXT,
+  actor_type        TEXT,
+  repo              TEXT,
+  ref               TEXT,
+  workflow_path     TEXT,
+  workflow_triggers TEXT,
+  target            TEXT,
+  target_owner      TEXT,
+  target_ref        TEXT,
+  target_ref_type   TEXT,
+  step_run          TEXT,
+  changed_field     TEXT,
+  old_value         TEXT,
+  new_value         TEXT,
+  namespace         TEXT,
+  raw               TEXT
+);
+
+CREATE INDEX IF NOT EXISTS events_ingested_at ON events (ingested_at);
+
+-- One row per (rule, event). The primary key means a rerun of the rule runner
+-- can never create the same alert twice. Context such as ref, target and the
+-- event time is read from events with a join, so it is stored only once.
+CREATE TABLE IF NOT EXISTS alerts (
+  rule_id     TEXT NOT NULL,
+  event_id    TEXT NOT NULL,
+  severity    TEXT NOT NULL,
+  repo        TEXT,
+  actor       TEXT,
+  first_seen  TEXT NOT NULL,
+  notified_at TEXT,
+  status      TEXT NOT NULL DEFAULT 'open',
+  PRIMARY KEY (rule_id, event_id)
+);
+
+CREATE INDEX IF NOT EXISTS alerts_first_seen ON alerts (first_seen);
+
+-- Owners whose actions MIM-001 trusts by tag, loaded from
+-- config/trusted_action_owners.txt by ruletest and the runner.
+CREATE TABLE IF NOT EXISTS trusted_action_owners (
+  owner TEXT PRIMARY KEY
+);
+
+-- Small key/value table: the rule runner keeps its last cycle time here so a
+-- restart resumes where it stopped.
+CREATE TABLE IF NOT EXISTS runner_state (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);

@@ -1,0 +1,6 @@
+# GitHub owners whose actions MIM-001 accepts by tag or branch.
+# One owner per line, compared in lower case. Lines starting with # are comments.
+# Changes here weaken MIM-001, so they need a reviewed PR (see .github/CODEOWNERS).
+actions
+github
+mimamori-sandbox

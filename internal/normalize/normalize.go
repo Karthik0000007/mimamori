@@ -1,0 +1,271 @@
+// Package normalize turns GitHub webhook payloads into rows of the events
+// table. It does no I/O of its own apart from fetching workflow files through
+// the FileFetcher it is given, so it is easy to test.
+package normalize
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Karthik0000007/mimamori/internal/ghapi"
+	"github.com/Karthik0000007/mimamori/internal/store"
+	"github.com/Karthik0000007/mimamori/internal/workflow"
+)
+
+// Delivery is one webhook as received, after its signature was checked.
+type Delivery struct {
+	ID         string    // X-GitHub-Delivery header, unique per delivery
+	Event      string    // X-GitHub-Event header, e.g. "push"
+	Body       []byte    // the JSON payload
+	ReceivedAt time.Time // when the collector read it
+}
+
+// ErrBadPayload wraps errors caused by the payload itself (not by GitHub or
+// the network), so the HTTP handler can answer 400 instead of 500.
+var ErrBadPayload = errors.New("bad payload")
+
+// Normalizer converts deliveries to events.
+type Normalizer struct {
+	Files ghapi.FileFetcher
+}
+
+// Normalize returns the events for one delivery. Unknown event types return
+// no events and no error.
+func (n *Normalizer) Normalize(ctx context.Context, d Delivery) ([]store.Event, error) {
+	var evs []store.Event
+	var err error
+	switch d.Event {
+	case "push":
+		evs, err = n.push(ctx, d)
+	case "branch_protection_rule":
+		evs, err = branchProtection(d)
+	default:
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Fields every row shares. The index suffix makes event_id unique per row
+	// but stable across redeliveries of the same webhook.
+	raw := store.Truncate(string(d.Body), store.RawLimit)
+	for i := range evs {
+		evs[i].EventID = fmt.Sprintf("%s#%d", d.ID, i)
+		evs[i].Source = "github"
+		evs[i].IngestedAt = store.FormatTime(d.ReceivedAt)
+		if evs[i].TS == "" {
+			evs[i].TS = evs[i].IngestedAt
+		}
+		evs[i].Raw = raw
+	}
+	return evs, nil
+}
+
+type sender struct {
+	Login string `json:"login"`
+	Type  string `json:"type"`
+}
+
+type pushPayload struct {
+	Ref        string `json:"ref"`
+	Before     string `json:"before"`
+	After      string `json:"after"`
+	Deleted    bool   `json:"deleted"`
+	Repository struct {
+		FullName string          `json:"full_name"`
+		PushedAt json.RawMessage `json:"pushed_at"` // a Unix time number in push events
+	} `json:"repository"`
+	Sender  sender `json:"sender"`
+	Commits []struct {
+		Added    []string `json:"added"`
+		Modified []string `json:"modified"`
+	} `json:"commits"`
+}
+
+const zeroSHA = "0000000000000000000000000000000000000000"
+
+func isWorkflowFile(p string) bool {
+	return strings.HasPrefix(p, ".github/workflows/") &&
+		(strings.HasSuffix(p, ".yml") || strings.HasSuffix(p, ".yaml"))
+}
+
+func (n *Normalizer) push(ctx context.Context, d Delivery) ([]store.Event, error) {
+	var p pushPayload
+	if err := json.Unmarshal(d.Body, &p); err != nil {
+		return nil, fmt.Errorf("%w: push: %v", ErrBadPayload, err)
+	}
+	if p.Deleted || p.After == zeroSHA || p.Repository.FullName == "" {
+		return nil, nil // a branch deletion adds no workflow content
+	}
+
+	// Collect workflow files touched by any commit in the push. A map is used
+	// as a set. GitHub caps the commits list for very large pushes; M2 moves
+	// this to the compare API behind a queue.
+	touched := map[string]bool{}
+	for _, c := range p.Commits {
+		for _, list := range [][]string{c.Added, c.Modified} {
+			for _, f := range list {
+				if isWorkflowFile(f) {
+					touched[f] = true
+				}
+			}
+		}
+	}
+	paths := make([]string, 0, len(touched))
+	for f := range touched {
+		paths = append(paths, f)
+	}
+	sort.Strings(paths) // stable order means stable event_id suffixes
+
+	ts := unixOrRFC3339(p.Repository.PushedAt)
+	base := store.Event{
+		Repo:      p.Repository.FullName,
+		Ref:       p.Ref,
+		Actor:     p.Sender.Login,
+		ActorType: p.Sender.Type,
+		TS:        ts,
+	}
+
+	var evs []store.Event
+	for _, path := range paths {
+		newB, err := n.Files.FileAt(ctx, p.Repository.FullName, path, p.After)
+		if errors.Is(err, ghapi.ErrNotFound) {
+			continue // modified then removed later in the same push
+		}
+		if err != nil {
+			return nil, fmt.Errorf("fetch %s@%s: %w", path, p.After, err)
+		}
+		var oldB []byte
+		if p.Before != "" && p.Before != zeroSHA {
+			oldB, err = n.Files.FileAt(ctx, p.Repository.FullName, path, p.Before)
+			if err != nil && !errors.Is(err, ghapi.ErrNotFound) {
+				return nil, fmt.Errorf("fetch %s@%s: %w", path, p.Before, err)
+			}
+		}
+		evs = append(evs, workflowEvents(base, path, oldB, newB)...)
+	}
+	return evs, nil
+}
+
+// workflowEvents compares two versions of one workflow file.
+func workflowEvents(base store.Event, path string, oldB, newB []byte) []store.Event {
+	var evs []store.Event
+	base.WorkflowPath = path
+
+	newWF, newErr := workflow.Parse(newB)
+	if newErr == nil {
+		base.WorkflowTriggers = workflow.TriggerColumn(newWF.Triggers)
+		// An unparseable old version counts as empty, so everything is "added".
+		oldWF, _ := workflow.Parse(oldB)
+		for _, u := range workflow.AddedUses(oldWF, newWF) {
+			e := base
+			e.EventType = "workflow.uses_added"
+			e.Target, e.TargetOwner = u.Target, u.Owner
+			e.TargetRef, e.TargetRefType = u.Ref, u.RefType
+			evs = append(evs, e)
+		}
+	}
+	// Line-based event even when the YAML does not parse, so a broken file
+	// cannot hide what was added.
+	if added := workflow.AddedLines(string(oldB), string(newB)); len(added) > 0 {
+		e := base
+		e.EventType = "workflow.run_added"
+		e.StepRun = strings.Join(added, "\n")
+		evs = append(evs, e)
+	}
+	return evs
+}
+
+// unixOrRFC3339 reads GitHub's pushed_at, which is a number in push events and
+// a string elsewhere. It returns "" if neither works (the caller falls back to
+// the receive time).
+func unixOrRFC3339(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	if n, err := strconv.ParseInt(string(raw), 10, 64); err == nil {
+		return store.FormatTime(time.Unix(n, 0))
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			return store.FormatTime(t)
+		}
+	}
+	return ""
+}
+
+type branchProtectionPayload struct {
+	Action  string                     `json:"action"`
+	Rule    map[string]json.RawMessage `json:"rule"`
+	Changes map[string]struct {
+		From json.RawMessage `json:"from"`
+	} `json:"changes"`
+	Repository struct {
+		FullName string `json:"full_name"`
+	} `json:"repository"`
+	Sender sender `json:"sender"`
+}
+
+// branchProtection emits one row for created/deleted, and one row per changed
+// setting for edited, so a rule can reason about a single setting at a time.
+func branchProtection(d Delivery) ([]store.Event, error) {
+	var p branchProtectionPayload
+	if err := json.Unmarshal(d.Body, &p); err != nil {
+		return nil, fmt.Errorf("%w: branch_protection_rule: %v", ErrBadPayload, err)
+	}
+	pattern := jsonText(p.Rule["name"]) // the branch name pattern, e.g. "main"
+	base := store.Event{
+		EventType: "github.branch_protection_rule",
+		Action:    p.Action,
+		Actor:     p.Sender.Login,
+		ActorType: p.Sender.Type,
+		Repo:      p.Repository.FullName,
+		Ref:       pattern,
+		Target:    pattern,
+		TS:        rfc3339(jsonText(p.Rule["updated_at"])),
+	}
+	if p.Action != "edited" || len(p.Changes) == 0 {
+		return []store.Event{base}, nil
+	}
+	fields := make([]string, 0, len(p.Changes))
+	for f := range p.Changes {
+		fields = append(fields, f)
+	}
+	sort.Strings(fields)
+	evs := make([]store.Event, 0, len(fields))
+	for _, f := range fields {
+		e := base
+		e.ChangedField = f
+		e.OldValue = jsonText(p.Changes[f].From)
+		e.NewValue = jsonText(p.Rule[f])
+		evs = append(evs, e)
+	}
+	return evs, nil
+}
+
+// jsonText renders a JSON value as column text: strings without quotes,
+// null as "", and numbers, booleans and arrays as their JSON text.
+func jsonText(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return string(raw)
+}
+
+func rfc3339(s string) string {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return ""
+	}
+	return store.FormatTime(t)
+}

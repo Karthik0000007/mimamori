@@ -1,0 +1,10 @@
+{
+  "expect": "no_alert",
+  "description": "GitHub-owned actions by tag are trusted, including mixed-case owner names",
+  "events": [
+    {"event_id": "a", "event_type": "workflow.uses_added", "repo": "mimamori-sandbox/web",
+     "target": "actions/checkout", "target_owner": "actions", "target_ref": "v7", "target_ref_type": "mutable"},
+    {"event_id": "b", "event_type": "workflow.uses_added", "repo": "mimamori-sandbox/web",
+     "target": "GitHub/codeql-action", "target_owner": "GitHub", "target_ref": "v4", "target_ref_type": "mutable"}
+  ]
+}

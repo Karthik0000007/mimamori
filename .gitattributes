@@ -1,0 +1,2 @@
+# Keep LF everywhere so gofmt, YAML and SQL behave the same on Windows and in CI.
+* text=auto eol=lf

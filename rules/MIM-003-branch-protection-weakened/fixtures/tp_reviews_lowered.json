@@ -1,0 +1,12 @@
+{
+  "expect": "alert",
+  "description": "Required reviews 2 -> 0, edited together with a boolean field (exercises the CASE guard on PostgreSQL)",
+  "events": [
+    {"event_id": "a", "event_type": "github.branch_protection_rule", "action": "edited",
+     "repo": "mimamori-sandbox/web", "ref": "main",
+     "changed_field": "admin_enforced", "old_value": "false", "new_value": "true"},
+    {"event_id": "b", "event_type": "github.branch_protection_rule", "action": "edited",
+     "repo": "mimamori-sandbox/web", "ref": "main",
+     "changed_field": "required_approving_review_count", "old_value": "2", "new_value": "0"}
+  ]
+}

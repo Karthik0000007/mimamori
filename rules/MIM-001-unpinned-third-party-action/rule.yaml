@@ -1,0 +1,15 @@
+id: MIM-001
+title: Third-party action added by tag or branch instead of a commit SHA
+description: >
+  A workflow change added a `uses:` reference to an action whose owner is not
+  in config/trusted_action_owners.txt, by a tag or branch. Tags and branches can be moved to
+  different code after review, as happened with tj-actions/changed-files in
+  March 2025; only a full 40-character commit SHA is immutable.
+severity: medium
+owner: "@Karthik0000007"
+attack: T1195.002
+runbook: runbooks/MIM-001.md
+false_positives:
+  - A maintainer temporarily adds a tag reference during testing on a branch.
+  - Actions from an internal org that is trusted but not yet in
+    config/trusted_action_owners.txt.

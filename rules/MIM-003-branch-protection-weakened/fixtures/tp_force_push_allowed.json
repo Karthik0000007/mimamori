@@ -1,0 +1,9 @@
+{
+  "expect": "alert",
+  "description": "Force pushes allowed for everyone",
+  "events": [
+    {"event_type": "github.branch_protection_rule", "action": "edited",
+     "repo": "mimamori-sandbox/web", "ref": "main",
+     "changed_field": "allow_force_pushes_enforcement_level", "old_value": "off", "new_value": "everyone"}
+  ]
+}

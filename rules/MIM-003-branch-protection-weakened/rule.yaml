@@ -1,0 +1,14 @@
+id: MIM-003
+title: Branch protection deleted or weakened
+description: >
+  A branch protection rule was deleted, its required approving review count
+  was lowered, a required check or review setting was turned off, or force
+  pushes or branch deletion became allowed. Weakening protection lets
+  unreviewed code reach a protected branch.
+severity: high
+owner: "@Karthik0000007"
+attack: T1562
+runbook: runbooks/MIM-003.md
+false_positives:
+  - A repo owner relaxes protection on purpose, for example during a migration.
+  - Protection replaced by an equivalent repository ruleset.

@@ -1,0 +1,9 @@
+{
+  "expect": "alert",
+  "description": "tj-actions/changed-files added by tag v45 (the 2025 incident pattern)",
+  "events": [
+    {"event_type": "workflow.uses_added", "repo": "mimamori-sandbox/web", "ref": "refs/heads/feature",
+     "workflow_path": ".github/workflows/ci.yml", "actor": "mallory", "actor_type": "User",
+     "target": "tj-actions/changed-files", "target_owner": "tj-actions", "target_ref": "v45", "target_ref_type": "mutable"}
+  ]
+}
