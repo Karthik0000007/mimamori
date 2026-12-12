@@ -1,0 +1,12 @@
+{
+  "expect": "no_alert",
+  "description": "Required reviews 1 -> 2 and review enforcement turned on",
+  "events": [
+    {"event_id": "a", "event_type": "github.branch_protection_rule", "action": "edited",
+     "repo": "mimamori-sandbox/web", "ref": "main",
+     "changed_field": "required_approving_review_count", "old_value": "1", "new_value": "2"},
+    {"event_id": "b", "event_type": "github.branch_protection_rule", "action": "edited",
+     "repo": "mimamori-sandbox/web", "ref": "main",
+     "changed_field": "pull_request_reviews_enforcement_level", "old_value": "off", "new_value": "everyone"}
+  ]
+}

@@ -1,0 +1,37 @@
+# Local stack. Every port is bound to 127.0.0.1 so nothing is reachable from
+# the network; only the collector is exposed, through a tunnel.
+# Passwords here are for this local, throwaway stack only.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: mimamori
+      POSTGRES_PASSWORD: mimamori
+      POSTGRES_DB: mimamori
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/grafana_readonly.sql:/docker-entrypoint-initdb.d/grafana_readonly.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mimamori"]
+      interval: 2s
+      retries: 30
+
+  grafana:
+    image: grafana/grafana:13.3.3 # exact version: a moving tag could change under us
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+
+volumes:
+  pgdata:

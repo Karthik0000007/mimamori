@@ -1,0 +1,14 @@
+{
+  "expect": "no_alert",
+  "description": "Protection created and hardened: admins enforced, force pushes disabled",
+  "events": [
+    {"event_id": "a", "event_type": "github.branch_protection_rule", "action": "created",
+     "repo": "mimamori-sandbox/web", "ref": "main"},
+    {"event_id": "b", "event_type": "github.branch_protection_rule", "action": "edited",
+     "repo": "mimamori-sandbox/web", "ref": "main",
+     "changed_field": "admin_enforced", "old_value": "false", "new_value": "true"},
+    {"event_id": "c", "event_type": "github.branch_protection_rule", "action": "edited",
+     "repo": "mimamori-sandbox/web", "ref": "main",
+     "changed_field": "allow_force_pushes_enforcement_level", "old_value": "everyone", "new_value": "off"}
+  ]
+}

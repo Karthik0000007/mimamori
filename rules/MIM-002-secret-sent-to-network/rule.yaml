@@ -1,0 +1,14 @@
+id: MIM-002
+title: Workflow change sends a secret over the network
+description: >
+  Lines added to one workflow file reference `secrets.` and also call a network
+  tool (curl, wget, nc, Invoke-WebRequest or /dev/tcp). All lines added in the
+  change are matched together, so a secret placed in `env:` and sent by a later
+  step is still caught. This is the Codecov (2021) exfiltration pattern.
+severity: high
+owner: "@Karthik0000007"
+attack: T1567
+runbook: runbooks/MIM-002.md
+false_positives:
+  - A deploy step that legitimately sends a token to a known API with curl.
+  - A secret and an unrelated download added in the same change.
