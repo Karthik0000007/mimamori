@@ -1,0 +1,155 @@
+# Mimamori
+
+[![ci](https://github.com/Karthik0000007/mimamori/actions/workflows/ci.yml/badge.svg)](https://github.com/Karthik0000007/mimamori/actions/workflows/ci.yml)
+
+[English README](README.md)
+
+Mimamori（見守り）は、GitHub の組織（org）への CI/CD サプライチェーン攻撃を見つけるシステムです。Go で書きました。
+
+コレクターが、署名つきの webhook を受け取ります。そして、ひとつの events テーブルに保存します。検知ルールは SQL で書きます。ルールはコードと同じようにテストします。ランブックとフィクスチャがないルールは、CI でマージできません。フィクスチャは「攻撃なら検知する」「ふつうの動きなら検知しない」ことを証明します。ランナーは 15 秒ごとにルールを実行して、Slack にアラートを送ります。Grafana で、検知までの時間を見ることができます。ルールごとに、攻撃スクリプト（bash）があります。スクリプトは、本物の事件と同じ攻撃をサンドボックスの org で行います。だから、テストデータだけでなく、本物の GitHub のイベントで検知を証明できます。
+
+<!-- スクリーンショット: docs/grafana.png を追加したら、このコメントを ![Grafana](docs/grafana.png) に変える -->
+<!-- デモ: docs/demo.gif を追加したら、このコメントを ![デモ](docs/demo.gif) に変える -->
+
+## 構成
+
+```mermaid
+flowchart LR
+  GH[GitHub org の webhook] -- HMAC 署名 --> C[コレクター<br/>cmd/collector]
+  C --> E[(events<br/>PostgreSQL)]
+  R[ランナー<br/>cmd/runner] -- rules/*/query.sql --> E
+  R --> A[(alerts)]
+  A --> S[Slack]
+  A --> G[Grafana<br/>読み取り専用]
+  ATK[attacks/*.sh] -- サンドボックスだけ --> GH
+  CI[CI: make check] -. SQLite と Postgres でテスト .-> R
+  A -.-> RESP[対応エンジン<br/>Slack で承認]
+  A -.-> LLM[LLM トリアージ<br/>ローカルモデル]
+  K8S[Kubernetes の Falco] -.-> C
+  classDef planned stroke-dasharray: 5 5,color:#888
+  class RESP,LLM,K8S planned
+```
+
+点線の部分は、これから作る予定です。まだありません。
+
+## ルール
+
+| ルール | シナリオ | 検知する内容 | 重大度 | ATT&CK |
+| --- | --- | --- | --- | --- |
+| [MIM-001](rules/MIM-001-unpinned-third-party-action) | S1: タグでアクションを使う（tj-actions/changed-files、2025年） | ワークフローが、信頼リストにないアクションを、コミット SHA ではなくタグやブランチで追加した | medium | T1195.002 |
+| [MIM-002](rules/MIM-002-secret-sent-to-network) | S2: シークレットを外に送る（Codecov、2021年） | 追加された行に `secrets.` と curl などの通信コマンドが両方ある | high | T1567 |
+| [MIM-003](rules/MIM-003-branch-protection-weakened) | S4: レビューを回避する | ブランチ保護が削除された、または弱くなった | high | T1562 |
+| [MIM-004](rules/MIM-004-pull-request-target-checkout) | S3: Poisoned Pipeline Execution | `pull_request_target` のワークフローが、PR のコードをチェックアウトする | high | T1195.002 |
+
+信頼リストは [config/trusted_action_owners.txt](config/trusted_action_owners.txt) です。ルールごとに、[runbooks/](runbooks) にランブックがあります。シナリオごとに、[attacks/](attacks) にスクリプトがあります。
+
+## 結果
+
+まだ測っていません。数字は `scripts/measure.sh` で測ります。サンドボックスで、シナリオごとに 10 回攻撃します。「検知までの時間」は、コレクターが webhook を受け取ってから、Slack がアラートを受け取るまでの時間です。
+
+測定日: （日付） · マシン: （マシン） · 回数: 各 10 回
+
+| シナリオ | ルール | 実行回数 | アラート数 | 検知率 | 検知までの時間の中央値（秒） | 最大（秒） |
+| --- | --- | --- | --- | --- | --- | --- |
+| S1 | MIM-001 | | | | | |
+| S2 | MIM-002 | | | | | |
+| S3 | MIM-004 | | | | | |
+| S4 | MIM-003 | | | | | |
+
+誤検知は、サンドボックスでの私のふつうの開発作業 1 週間で数えます。本物のチームの作業ではありません。結果にもそう書きます。
+
+## はじめかた
+
+Go 1.26 以上（古い `go` でも、必要なバージョンを自動でダウンロードします）、Docker Desktop、GitHub CLI、cloudflared が必要です。
+
+```sh
+make deps     # モジュールをダウンロード
+make check    # gofmt、go vet、テスト、シェルの構文、ルールのチェック
+```
+
+`make check` の最後に `17 fixtures, 0 failures` のような行が出ます。`make up` のあと、`make rules-pg` で同じフィクスチャを PostgreSQL でも実行できます。CI では、両方のデータベースで全部のフィクスチャを実行します。
+
+### サンドボックスの準備
+
+テスト用の無料の GitHub org を作ります（例: `mimamori-sandbox`）。`MIMAMORI_SANDBOX_ORG` にその名前を入れて、次を実行します。
+
+```sh
+gh auth refresh -s workflow
+scripts/setup-sandbox.sh mimamori-sandbox
+```
+
+このスクリプトは、公開リポジトリを 3 つ作ります。`web`、`payments-api`、`infra` です。それぞれに、次の 4 つを用意します。
+- README
+- `echo` だけの CI
+- `mimamori-sandbox` トピック
+- 承認 1 人が必要なブランチ保護
+
+`MIMAMORI_SANDBOX_ORG` 以外の org では動きません。2 回実行しても、何も変わりません。
+
+### 動かしかた
+
+くわしい手順は [docs/running-locally.md](docs/running-locally.md) にあります。
+
+1. `make up` で Postgres と Grafana を起動します。
+2. `make collector` でコレクターを起動します。
+3. `make tunnel` で公開 URL を作って、org の webhook を登録します。
+4. `make runner` でランナーを起動します。
+
+ランナーは `RUNNER_INTERVAL`（初期値 15 秒）ごとに全部のルールを実行します。新しいアラートは `SLACK_WEBHOOK_URL` に送ります。攻撃スクリプトは自分で実行します。[attacks/README.md](attacks/README.md) を見てください。
+
+## ルールの書きかた
+
+```
+rules/MIM-NNN-short-name/
+  rule.yaml        id、タイトル、説明、重大度、担当者、ATT&CK、ランブック、誤検知の例
+  query.sql        SELECT event_id, ... FROM events WHERE ... AND ingested_at >= :since
+  fixtures/*.json  {"expect": "alert" | "no_alert", "description": "...", "events": [{...}]}
+runbooks/MIM-NNN.md
+```
+
+`cmd/ruletest`（`make rules`、CI で実行）が、次のチェックをします。
+1. id が `MIM-NNN` の形で、ディレクトリ名がその id で始まる。
+2. タイトル、担当者、説明、重大度、ATT&CK がある。
+3. ランブックのファイルがある。
+4. `alert` と `no_alert` のフィクスチャが、少なくとも 1 つずつある。全部のフィクスチャが、新しいデータベースで期待どおりの結果になる。
+5. rule.yaml やフィクスチャに知らない項目があると、エラーになる。打ちまちがいが、だまって NULL になることはない。
+6. クエリが `ingested_at >= :since` を使う。`?` は使わない。
+7. クエリが `event_id` の列を返す。
+
+## 設計で決めたこと
+
+- **ML ではなく SQL のルール。** ルールは短くて読みやすいです。レビューでチェックできて、フィクスチャで証明できます。異常スコアは、PR でレビューできません。特定の攻撃でテストすることもできません。
+- **ひとつの広い events テーブル。** それぞれのソースは、持っている列だけを埋めます。JSON の演算子がいらないので、同じ SQL が SQLite（テスト）と PostgreSQL（本番）の両方で動きます。ブランチ保護の設定を 2 つ変えると、2 行になります。だから、ルールは設定を 1 つずつ見られます。
+- **webhook の署名を必ず確認する。** 確認しないと、URL を知っている人が、にせのイベントを入れられます。本物のイベントをうめることもできます。比較は一定時間で行います（`hmac.Equal`）。シークレットがないと、コレクターは起動しません。
+- **アラートは重複しない。** アラートは（ルール、イベント）で一意です。イベントは GitHub の配信 ID で一意です。webhook の再送や、ランナーの再起動があっても、重複しません。Slack への送信に失敗したら、次のサイクルでもう一度送ります。
+- **攻撃のワークフローは実行されない。** スクリプトは本物のイベントを作ります。でも、ワークフローは絶対に動きません。S1 と S2 は手動でしか起動しません。S3 は `pull_request_target` が必要なので、ジョブに `if: false` を書きました。変更は全部、`EXIT` トラップで元に戻します。
+
+## 脅威モデルのまとめ
+
+- **なりすまし:** 全部の配信を HMAC-SHA256 で確認します。拒否した配信はログに残します。
+- **ルールの改ざん:** ルールは PR でしか変えられません。CODEOWNERS が `rules/`、`config/`、`.github/` を守ります。自分の攻撃で検知しなくなったルールは、CI で失敗します。
+- **情報の漏えい:** コレクターのトークンは読み取り専用です。`raw` は 4 KB だけ保存します。Grafana は読み取り専用のロールで読みます。
+- **アラートへのインジェクション:** 攻撃者が書いた文字は、Slack に送る前にエスケープします。`<!channel>` という名前のブランチでも、全員に通知されません。
+- **Mimamori 自身の CI:** `pull_request` だけを使います。権限は `contents: read` です。アクションはコミット SHA で固定して、テストで確認します。
+
+STRIDE の表は [設計書](https://claude.ai/artifact/6BCQ1mVktPY61pn4yvgpxd) にあります。
+
+## 次に改善したいこと
+
+- プレイブックを持つ対応エンジン。安全な操作（issue を作るなど）は自動で行います。危ない操作（保護を戻す、ワークフローを止めるなど）は、Slack の承認ボタンを待ちます。
+- ローカルの LLM によるトリアージ。モデルはツールを使えません。攻撃者が書ける項目にプロンプトインジェクションを入れて、評価します。
+- ソースとルールを増やす。書き込みできるデプロイキー（S5）、package.json の `postinstall`（S6）、ローカルの Kubernetes の Falco で本番 Pod のシェルを検知（S7）。
+
+## リポジトリの構成
+
+| パス | 内容 |
+| --- | --- |
+| `cmd/collector` | webhook の受信（つなぐだけ。処理は `internal/collector`） |
+| `cmd/runner` | ルールの定期実行と Slack 通知 |
+| `cmd/ruletest` | CI で使うルールのチェックとフィクスチャの実行 |
+| `internal/` | normalize（webhook からイベントへ）、workflow（YAML の解析）、rules、alerts、notify、store |
+| `db/` | `schema.sql` と Grafana 用の読み取り専用ロール |
+| `rules/`、`runbooks/`、`config/` | 検知ルール、ランブック、信頼するアクションの所有者 |
+| `attacks/` | 攻撃スクリプト S1〜S4 とワークフローのファイル |
+| `scripts/` | サンドボックスの準備と測定 |
+| `grafana/` | データソースとダッシュボードの設定 |
