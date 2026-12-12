@@ -1,0 +1,9 @@
+{
+  "expect": "no_alert",
+  "description": "pull_request_target used safely: labels the PR, never checks out its code",
+  "events": [
+    {"event_type": "workflow.run_added", "repo": "mimamori-sandbox/web",
+     "workflow_path": ".github/workflows/label.yml", "workflow_triggers": ",pull_request_target,",
+     "step_run": "      - uses: actions/labeler@0123456789abcdef0123456789abcdef01234567"}
+  ]
+}

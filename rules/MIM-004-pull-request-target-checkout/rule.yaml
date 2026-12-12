@@ -1,0 +1,18 @@
+id: MIM-004
+title: pull_request_target workflow checks out untrusted PR code
+description: >
+  A workflow triggered by pull_request_target gained lines that check out the
+  pull request's head (github.event.pull_request.head.*, github.head_ref or
+  refs/pull/). pull_request_target runs with the base repository's secrets and
+  a write token, so building fork code in it hands both to whoever opens the
+  PR ("poisoned pipeline execution"). Known gap: if a change adds only the
+  trigger to a file that already checked out the PR head, the checkout line
+  is not among the added lines and this rule does not fire.
+severity: high
+owner: "@Karthik0000007"
+attack: T1195.002
+runbook: runbooks/MIM-004.md
+false_positives:
+  - A workflow that checks out PR code but never runs it (for example only
+    reads a file) with permissions set to read and no secrets.
+  - A job gated on a maintainer-applied label or environment approval.

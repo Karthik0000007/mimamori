@@ -1,0 +1,9 @@
+{
+  "expect": "alert",
+  "description": "git fetch of refs/pull/N/head, alongside other triggers",
+  "events": [
+    {"event_type": "workflow.run_added", "repo": "mimamori-sandbox/api",
+     "workflow_path": ".github/workflows/ci.yml", "workflow_triggers": ",pull_request_target,push,",
+     "step_run": "      - run: git fetch origin refs/pull/${{ github.event.number }}/head && git checkout FETCH_HEAD && make"}
+  ]
+}
