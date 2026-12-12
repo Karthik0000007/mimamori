@@ -1,0 +1,7 @@
+# Changes to detection rules, their config and CI are owned by me, so a rule
+# or the trusted owners list cannot be weakened unnoticed. With a second
+# maintainer, turn on "Require review from Code Owners" for main; alone, the
+# PR requirement and the ci check protect main (docs/running-locally.md).
+/rules/    @Karthik0000007
+/config/   @Karthik0000007
+/.github/  @Karthik0000007
