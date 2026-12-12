@@ -1,0 +1,12 @@
+# Created by Mimamori attack script S1 and deleted with its branch.
+# Scenario: a workflow uses a third-party action by tag. Whoever controls the
+# tag can later point it at malicious code (tj-actions/changed-files, 2025).
+# It never runs: manual trigger only and no permissions.
+name: mimamori-s1
+on: workflow_dispatch
+permissions: {}
+jobs:
+  s1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: __ATTACKER_ORG__/evil-action@v1
