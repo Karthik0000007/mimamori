@@ -9,7 +9,10 @@ Mimamori (見守り, "watching over") detects CI/CD supply-chain attacks on a Gi
 ![Grafana dashboard](docs/grafana.png)
 
 *The dashboard after the measurement: 11 alerts per rule, from one first run of each attack and the 10 measured runs.*
-<!-- Demo: add docs/demo.gif (one attack script to the Slack alert), then replace this comment with: ![Attack to Slack alert](docs/demo.gif) -->
+
+![Attack S1 to alert](docs/demo.gif)
+
+*A replay of one real S1 run: the script output, what the collector and runner did, and the alert row. All times are real; only the 30 second wait is skipped.*
 
 ## Architecture
 
