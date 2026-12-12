@@ -1,1 +1,153 @@
-# mimamori
+# Mimamori
+
+[![ci](https://github.com/Karthik0000007/mimamori/actions/workflows/ci.yml/badge.svg)](https://github.com/Karthik0000007/mimamori/actions/workflows/ci.yml)
+
+[日本語版 README](README.ja.md)
+
+Mimamori (見守り, "watching over") detects CI/CD supply-chain attacks on a GitHub organization. A collector receives signed org webhooks and stores them in one events table. Detection rules are plain SQL, tested like code: CI blocks any rule that lacks a runbook or fixtures proving that it fires on the attack and stays quiet otherwise. A runner evaluates the rules every 15 seconds and posts alerts to Slack, and Grafana shows how fast detection is. Each rule has a bash attack script that reproduces a real incident in a sandbox org, so detection is proven by real GitHub events, not only by test data.
+
+<!-- Screenshot: add docs/grafana.png (Grafana dashboard), then replace this comment with: ![Grafana dashboard](docs/grafana.png) -->
+<!-- Demo: add docs/demo.gif (one attack script to the Slack alert), then replace this comment with: ![Attack to Slack alert](docs/demo.gif) -->
+
+## Architecture
+
+```mermaid
+flowchart LR
+  GH[GitHub org webhooks] -- HMAC-signed --> C[collector<br/>cmd/collector]
+  C --> E[(events<br/>PostgreSQL)]
+  R[runner<br/>cmd/runner] -- rules/*/query.sql --> E
+  R --> A[(alerts)]
+  A --> S[Slack]
+  A --> G[Grafana<br/>read-only role]
+  ATK[attacks/*.sh] -- sandbox org only --> GH
+  CI[CI: make check] -. fixtures on SQLite and Postgres .-> R
+  A -.-> RESP[response engine<br/>with Slack approvals]
+  A -.-> LLM[LLM triage<br/>local model, no tools]
+  K8S[Falco on Kubernetes] -.-> C
+  classDef planned stroke-dasharray: 5 5,color:#888
+  class RESP,LLM,K8S planned
+```
+
+Dashed boxes are planned and not built yet.
+
+## Rules
+
+| Rule | Scenario | Fires when | Severity | ATT&CK |
+| --- | --- | --- | --- | --- |
+| [MIM-001](rules/MIM-001-unpinned-third-party-action) | S1: action used by tag (tj-actions/changed-files, 2025) | A workflow adds an action whose owner is not in [config/trusted_action_owners.txt](config/trusted_action_owners.txt), by tag or branch instead of a commit SHA | medium | T1195.002 |
+| [MIM-002](rules/MIM-002-secret-sent-to-network) | S2: secret sent out (Codecov, 2021) | Lines added to one workflow file reference `secrets.` and call curl, wget, nc, Invoke-WebRequest or /dev/tcp | high | T1567 |
+| [MIM-003](rules/MIM-003-branch-protection-weakened) | S4: review bypass | Branch protection is deleted, required reviews drop, a protection setting turns off, or force pushes or deletions become allowed | high | T1562 |
+| [MIM-004](rules/MIM-004-pull-request-target-checkout) | S3: poisoned pipeline execution | A `pull_request_target` workflow gains lines that check out the pull request's code | high | T1195.002 |
+
+Each rule has a runbook in [runbooks/](runbooks) and alert and no-alert fixtures. Each scenario has a script in [attacks/](attacks).
+
+## Results
+
+Not measured yet. The numbers will come from `scripts/measure.sh` (10 runs per scenario against the sandbox org). Time to detect is collector receipt of the webhook to Slack accepting the alert.
+
+Measured on: (date) · Machine: (machine) · Runs per scenario: 10
+
+| Scenario | Rule | Runs | Alerts raised | Detection rate | Median time to detect (s) | Worst (s) |
+| --- | --- | --- | --- | --- | --- | --- |
+| S1 | MIM-001 | | | | | |
+| S2 | MIM-002 | | | | | |
+| S3 | MIM-004 | | | | | |
+| S4 | MIM-003 | | | | | |
+
+False positives will be counted over one week of my own normal development activity in the sandbox org. That activity is mine, not a real team's, and the count will say so.
+
+## Getting started
+
+Requires Go 1.26 or newer (an older `go` downloads the right toolchain automatically), Docker Desktop, the GitHub CLI and cloudflared.
+
+```sh
+make deps     # download modules
+make check    # gofmt, go vet, unit tests, shell syntax, rule gates and fixtures
+```
+
+`make check` ends with a line such as `17 fixtures, 0 failures`. After `make up`, `make rules-pg` runs the same fixtures on PostgreSQL. CI runs every fixture on both databases.
+
+### Sandbox setup
+
+Create a free GitHub org for testing (for example `mimamori-sandbox`), set `MIMAMORI_SANDBOX_ORG` to its name, and run:
+
+```sh
+gh auth refresh -s workflow           # gh may push workflow files
+scripts/setup-sandbox.sh mimamori-sandbox
+```
+
+The script creates three public repos: `web`, `payments-api` and `infra`. Each gets:
+- a README
+- a minimal CI workflow that only runs `echo`
+- the `mimamori-sandbox` topic
+- branch protection on the default branch requiring 1 approving review
+
+It refuses to run on any org other than `MIMAMORI_SANDBOX_ORG`, and running it twice changes nothing.
+
+### Running
+
+[docs/running-locally.md](docs/running-locally.md) walks through it step by step:
+
+1. Start Postgres and Grafana with `make up`.
+2. Start the collector with `make collector`.
+3. Expose it with `make tunnel`, then create the org webhook.
+4. Start the rule runner with `make runner`. It runs every rule every `RUNNER_INTERVAL` (default 15 s), stores alerts idempotently and posts new ones to `SLACK_WEBHOOK_URL`.
+
+Then run the attack scripts yourself, as described in [attacks/README.md](attacks/README.md).
+
+## How to write a rule
+
+```
+rules/MIM-NNN-short-name/
+  rule.yaml        id, title, description, severity, owner, attack, runbook, false_positives
+  query.sql        SELECT event_id, ... FROM events WHERE ... AND ingested_at >= :since
+  fixtures/*.json  {"expect": "alert" | "no_alert", "description": "...", "events": [{...}]}
+runbooks/MIM-NNN.md
+```
+
+`cmd/ruletest` (`make rules`, run in CI) enforces these review gates:
+1. The id is `MIM-NNN`, and the directory name starts with it.
+2. Title, owner, description, a valid severity and an ATT&CK technique are present.
+3. The runbook exists.
+4. At least one `alert` and one `no_alert` fixture exist. Every fixture gets the expected verdict on a fresh database.
+5. Unknown fields in rule.yaml or in fixtures are errors, so a typo cannot silently become NULL.
+6. The query filters on `ingested_at >= :since`, so the runner only scans new events, and contains no `?`.
+7. The query returns an `event_id` column.
+
+## Design decisions
+
+- **SQL rules instead of an ML model.** A rule is a few readable lines that a reviewer can check and a fixture can prove. An anomaly score cannot be reviewed in a PR or tested against a specific attack.
+- **One wide events table.** Every source fills the columns it has. Rules need no JSON operators, so the same SQL runs on SQLite in tests and on PostgreSQL in production. A branch protection edit that changes two settings becomes two rows, so a rule looks at one setting at a time.
+- **Verify every webhook signature.** Without the HMAC check, anyone who finds the URL could insert fake events or bury real ones. The check is constant-time (`hmac.Equal`), and the collector refuses to start without a secret.
+- **Idempotent alerts.** Alerts are keyed by (rule, event), and events by their GitHub delivery ID. Redelivered webhooks, runner restarts and overlapping scan windows never create duplicates. A failed Slack post leaves the alert pending, so the next cycle retries it.
+- **Inert attack workflows.** The scripts must produce real events, but the workflows they push must never execute. S1 and S2 run only on manual trigger. S3 keeps `pull_request_target` (what MIM-004 detects) but its job has `if: false`. Every change is undone by an `EXIT` trap.
+
+## Threat model summary
+
+- **Spoofing:** every delivery is checked with HMAC-SHA256, and rejected deliveries are logged.
+- **Tampering with rules:** rules change only through PRs, CODEOWNERS covers `rules/`, `config/` and `.github/`, and CI fails any rule that stops firing on its own attack.
+- **Information disclosure:** the collector token is read-only, `raw` keeps only 4 KB, and Grafana reads through a read-only database role.
+- **Injection into alerts:** attacker-controlled text is escaped before Slack, so a branch named `<!channel>` cannot ping anyone.
+- **Mimamori's own CI:** `pull_request` only, `contents: read`, and actions pinned to commit SHAs, which a test enforces.
+
+The full STRIDE table is in the [design doc](https://claude.ai/artifact/6BCQ1mVktPY61pn4yvgpxd).
+
+## What I would improve next
+
+- A response engine with playbooks. Safe steps (open an issue) run automatically, and destructive ones (restore protection, disable a workflow) wait for an Approve button in Slack.
+- LLM triage with a local model that has no tools, plus an evaluation set of prompt-injection payloads in attacker-controlled fields.
+- More sources and rules: write-access deploy keys (S5), `postinstall` scripts added to package.json (S6), and Falco on a local Kubernetes cluster for shells in production pods (S7).
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `cmd/collector` | Webhook receiver (wiring only; logic in `internal/collector`) |
+| `cmd/runner` | Scheduled rule runner and Slack notifier loop |
+| `cmd/ruletest` | Review gates and fixture runner used by CI |
+| `internal/` | normalize (webhook to events), workflow (YAML parsing), rules, alerts, notify, store |
+| `db/` | `schema.sql` and the read-only role for Grafana |
+| `rules/`, `runbooks/`, `config/` | Detection rules, their runbooks, trusted action owners |
+| `attacks/` | Attack scripts S1 to S4 and their workflow files |
+| `scripts/` | Sandbox setup and measurement |
+| `grafana/` | Provisioned datasource and dashboard |
