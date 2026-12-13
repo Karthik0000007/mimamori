@@ -31,12 +31,8 @@ flowchart LR
   A --> RESP[対応エンジン<br/>プレイブック、Slack で承認]
   RESP -- サンドボックスだけ --> GH
   A --> LLM[LLM トリアージ<br/>ローカルモデル]
-  K8S[Kubernetes の Falco] -.-> C
-  classDef planned stroke-dasharray: 5 5,color:#888
-  class K8S planned
+  K8S[kind クラスターの Falco<br/>falcosidekick 経由] -- Bearer トークン --> C
 ```
-
-点線の部分は、これから作る予定です。まだありません。
 
 ## ルール
 
@@ -48,6 +44,7 @@ flowchart LR
 | [MIM-004](rules/MIM-004-pull-request-target-checkout) | S3: Poisoned Pipeline Execution | `pull_request_target` のワークフローが、PR のコードをチェックアウトする | high | T1195.002 |
 | [MIM-005](rules/MIM-005-write-deploy-key) | S5: デプロイキーで侵入を続ける | 書き込みできるデプロイキーがリポジトリに追加された | high | T1098 |
 | [MIM-006](rules/MIM-006-npm-install-script) | S6: package.json のインストールスクリプト（Shai-Hulud, 2025） | package.json に `preinstall`、`install`、`postinstall`、`prepare` のスクリプトが追加または変更された | high | T1195.001 |
+| [MIM-007](rules/MIM-007-shell-in-prod-pod) | S7: 本番の Pod でシェル | Falco が `prod` 名前空間のコンテナで、端末付きのシェルを見つけた | high | T1609 |
 
 信頼リストは [config/trusted_action_owners.txt](config/trusted_action_owners.txt) です。ルールごとに、[runbooks/](runbooks) にランブックがあります。シナリオごとに、[attacks/](attacks) にスクリプトがあります。
 
@@ -88,16 +85,21 @@ Slack のボットがあれば、ランナーはローカルのモデル（Ollam
 
 ## 結果
 
-40 回の攻撃を、全部検知しました。数字は `scripts/measure.sh` で、サンドボックスの組織に対して測りました。webhook は Cloudflare のトンネルを通って、ノートパソコンに届きます。「検知までの時間」は、コレクターが webhook を受け取ってから、Slack がアラートを受け取るまでの時間です。この時間のほとんどは、ランナーを待つ時間です。ランナーは 15 秒ごとに動きます。これは静かなサンドボックスでの結果です。本物の環境の結果ではありません。
+全体の実行で、70 回の攻撃のうち 65 回を検知しました。数字は `scripts/measure.sh` で測りました。S1 から S6 はサンドボックスの組織に対して実行し、webhook は Cloudflare のトンネルを通って、ノートパソコンに届きます。S7 は、Falco を動かしたローカルの kind クラスターに対して実行しました。「検知までの時間」は、コレクターがイベントを受け取ってから、Slack がアラートを受け取るまでの時間です。この時間のほとんどは、ランナーを待つ時間です。ランナーは 15 秒ごとに動きます。これは静かなサンドボックスでの結果です。本物の環境の結果ではありません。
 
-測定日: 2026-12-12 · マシン: 12th Gen Intel Core i5-12500H, 8 GB RAM, Windows 11 · 回数: 各 10 回
+測定日: 2026-12-13 · マシン: 12th Gen Intel Core i5-12500H, 8 GB RAM, Windows 11 · 回数: 各 10 回
 
 | シナリオ | ルール | 実行回数 | アラート数 | 検知率 | 検知までの時間の中央値（秒） | 最大（秒） |
 | --- | --- | --- | --- | --- | --- | --- |
-| S1 | MIM-001 | 10 | 10 | 100% | 7.0 | 14.0 |
-| S2 | MIM-002 | 10 | 10 | 100% | 8.0 | 15.0 |
-| S3 | MIM-004 | 10 | 10 | 100% | 9.5 | 16.0 |
-| S4 | MIM-003 | 10 | 10 | 100% | 7.0 | 14.0 |
+| S1 | MIM-001 | 10 | 10 | 100% | 11.0 | 15.0 |
+| S2 | MIM-002 | 10 | 10 | 100% | 11.5 | 16.0 |
+| S3 | MIM-004 | 10 | 10 | 100% | 7.5 | 15.0 |
+| S4 | MIM-003 | 10 | 10 | 100% | 6.5 | 13.0 |
+| S5 | MIM-005 | 10 | 10 | 100% | 7.0 | 14.0 |
+| S6 | MIM-006 | 10 | 10 | 100% | 8.0 | 16.0 |
+| S7 | MIM-007 | 10 | 5 | 50% | 7.0 | 12.0 |
+
+**S7 について。** 5 回の見逃しは、Falco の中で起きました。Falco 自身のログにも、10 回のシェルのうち 5 回しかありません。Mimamori は、受け取った Falco のイベントには全部アラートを出しました。そのあと Falco を再起動して、S7 だけを 2 回測ったときは、どちらも 10 回中 10 回検知しました（中央値 8.0 秒と 8.5 秒）。原因はまだ分かっていないので、表には全体の実行の結果をそのまま書いています。1 つのセンサーに頼る検知には、センサーがまだイベントを見ているかのチェックが必要です。これは下の「次に改善したいこと」に入れました。
 
 誤検知は、サンドボックスでの私のふつうの開発作業 1 週間で数えます。本物のチームの作業ではありません。結果にもそう書きます。
 
@@ -110,7 +112,7 @@ make deps     # モジュールをダウンロード
 make check    # gofmt、go vet、テスト、シェルの構文、ルールのチェック
 ```
 
-`make check` の最後に `17 fixtures, 0 failures` のような行が出ます。`make up` のあと、`make rules-pg` で同じフィクスチャを PostgreSQL でも実行できます。CI では、両方のデータベースで全部のフィクスチャを実行します。
+`make check` の最後に `27 fixtures, 0 failures` のような行が出ます。`make up` のあと、`make rules-pg` で同じフィクスチャを PostgreSQL でも実行できます。CI では、両方のデータベースで全部のフィクスチャを実行します。
 
 ### サンドボックスの準備
 
@@ -127,7 +129,7 @@ scripts/setup-sandbox.sh mimamori-sandbox
 - `mimamori-sandbox` トピック
 - 承認 1 人が必要なブランチ保護
 
-`MIMAMORI_SANDBOX_ORG` 以外の org では動きません。2 回実行しても、何も変わりません。
+`web` には、インストールスクリプトのない `package.json` も入れます（S6 がこれを変えます）。また、org でデプロイキーを使えるようにします（S5 が 1 つ追加します）。`MIMAMORI_SANDBOX_ORG` 以外の org では動きません。2 回実行しても、何も変わりません。
 
 ### 動かしかた
 
@@ -137,8 +139,9 @@ scripts/setup-sandbox.sh mimamori-sandbox
 2. `make collector` でコレクターを起動します。
 3. `make tunnel` で公開 URL を作って、org の webhook を登録します。
 4. `make runner` でランナーを起動します。
+5. 必要なら: スレッド、承認ボタン、プレイブックのための Slack アプリと対応用のトークン、LLM トリアージのための Ollama、kind クラスターの Falco（S7）のための `scripts/k8s-up.sh`。
 
-ランナーは `RUNNER_INTERVAL`（初期値 15 秒）ごとに全部のルールを実行します。新しいアラートは `SLACK_WEBHOOK_URL` に送ります。攻撃スクリプトは自分で実行します。[attacks/README.md](attacks/README.md) を見てください。
+ランナーは `RUNNER_INTERVAL`（初期値 15 秒）ごとに全部のルールを実行します。新しいアラートは Slack に送ります。攻撃スクリプトは自分で実行します。[attacks/README.md](attacks/README.md) を見てください。
 
 ## ルールの書きかた
 
@@ -166,18 +169,27 @@ runbooks/MIM-NNN.md
 - **webhook の署名を必ず確認する。** 確認しないと、URL を知っている人が、にせのイベントを入れられます。本物のイベントをうめることもできます。比較は一定時間で行います（`hmac.Equal`）。シークレットがないと、コレクターは起動しません。
 - **アラートは重複しない。** アラートは（ルール、イベント）で一意です。イベントは GitHub の配信 ID で一意です。webhook の再送や、ランナーの再起動があっても、重複しません。Slack への送信に失敗したら、次のサイクルでもう一度送ります。
 - **攻撃のワークフローは実行されない。** スクリプトは本物のイベントを作ります。でも、ワークフローは絶対に動きません。S1 と S2 は手動でしか起動しません。S3 は `pull_request_target` が必要なので、ジョブに `if: false` を書きました。変更は全部、`EXIT` トラップで元に戻します。
+- **インターネットに出る部分は、書き込みのトークンを持たない。** トンネルの先のコレクターは、イベントを保存して、Slack の決定を記録するだけです。書き込みできる GitHub のトークンは、ポートを開かないランナーだけが持ちます。ランナーの操作は、サンドボックスの組織の中だけです。
+- **LLM は説明するだけで、決めない。** トリアージはアラートを送ったあとで動きます。ツールはありません。答えは、信頼できない入力と同じように確認します。モデルが遅くても、だまされても、スレッドが少し役に立たなくなるだけです。アラートを隠すことも、手順を承認することもできません。
+- **GitHub と Kubernetes で同じ events テーブル。** Falco のアラートも同じテーブルに入ります。`source = 'falco'` で、Pod と名前空間は今ある列に入れます。だから、MIM-007 もほかと同じ SQL のルールです。
 
 ## 脅威モデルのまとめ
 
-- **なりすまし:** 全部の配信を HMAC-SHA256 で確認します。拒否した配信はログに残します。
+STRIDE の表全体（対策ごとのファイルと、まだ足りないところ）は [docs/threat-model.md](docs/threat-model.md) にあります。
+
+- **なりすまし:** GitHub の配信と Slack のクリックは、HMAC-SHA256 を一定時間で比べて確認します。5 分より古いクリックと、`SLACK_APPROVERS` にない人のクリックは拒否します。Falco のアラートには Bearer トークンが必要です。
 - **ルールの改ざん:** ルールは PR でしか変えられません。CODEOWNERS が `rules/`、`config/`、`.github/` を守ります。自分の攻撃で検知しなくなったルールは、CI で失敗します。
-- **情報の漏えい:** コレクターのトークンは読み取り専用です。`raw` は 4 KB だけ保存します。Grafana は読み取り専用のロールで読みます。
-- **アラートへのインジェクション:** 攻撃者が書いた文字は、Slack に送る前にエスケープします。`<!channel>` という名前のブランチでも、全員に通知されません。
+- **情報の漏えい:** コレクターのトークンは読み取り専用です。書き込みのトークンはランナーの中だけです。`raw` は 4 KB だけ保存します。Grafana は読み取り専用のロールで読みます。
+- **インジェクション:** 攻撃者が書いた文字は、Slack に送る前にエスケープします。GitHub の issue ではコードブロックに入れます。LLM の答えは、投稿の前に確認します（LLM トリアージを見てください）。
 - **Mimamori 自身の CI:** `pull_request` だけを使います。権限は `contents: read` です。アクションはコミット SHA で固定して、テストで確認します。
 
 ## 次に改善したいこと
 
-- ローカルの Kubernetes の Falco で、本番 Pod のシェルを検知（S7）。
+- **イベントを関連づける。** 「保護を弱くする、プッシュする、保護を戻す」は、今は 3 つのアラートです。時間の範囲で見るルールなら、1 つにできます。
+- **センサーを見張る。** Falco や GitHub の webhook が長く静かなときにアラートを出します。全体の実行で Falco が S7 のシェルを 5 回見逃した原因も調べます。
+- **本物のトラフィックで誤検知を数える。** 上の結果は、静かなサンドボックスでのスクリプトの攻撃です。
+- **コレクターをノート PC 以外で動かす。** イベントを追記専用の場所にもコピーして、PC が止まっても、DB のユーザーが消しても、なくならないようにします。
+- **ルールセットや組織の設定も見る。** 今は、古い形式のブランチ保護だけです。
 
 ## リポジトリの構成
 
@@ -186,9 +198,13 @@ runbooks/MIM-NNN.md
 | `cmd/collector` | webhook の受信（つなぐだけ。処理は `internal/collector`） |
 | `cmd/runner` | ルールの定期実行と Slack 通知 |
 | `cmd/ruletest` | CI で使うルールのチェックとフィクスチャの実行 |
-| `internal/` | normalize（webhook からイベントへ）、workflow（YAML の解析）、rules、alerts、notify、respond（プレイブック）、triage（LLM）、store |
+| `cmd/triage-eval` | LLM トリアージのプロンプトインジェクション評価 |
+| `internal/` | collector（GitHub、Falco、Slack の受け口）、normalize（webhook からイベントへ）、workflow（YAML の解析）、rules、alerts、notify、approve（Slack のクリック）、respond（プレイブック）、triage（LLM）、store |
 | `db/` | `schema.sql` と Grafana 用の読み取り専用ロール |
 | `rules/`、`runbooks/`、`playbooks/`、`config/` | 検知ルール、ランブック、プレイブック、信頼するアクションの所有者 |
-| `attacks/` | 攻撃スクリプト S1〜S6 と、スクリプトがプッシュするファイル |
-| `scripts/` | サンドボックスの準備と測定 |
+| `attacks/` | 攻撃スクリプト S1〜S7 と、スクリプトがプッシュするファイル |
+| `scripts/` | サンドボックスと Kubernetes の準備、測定 |
+| `deploy/kind/` | kind クラスター、デモ用のワークロード、Falco の Helm の値 |
+| `testdata/triage/` | トリアージの評価ケース |
+| `docs/` | ローカルでの実行、脅威モデル、トリアージの評価、記事の下書き |
 | `grafana/` | データソースとダッシュボードの設定 |
