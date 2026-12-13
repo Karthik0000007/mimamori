@@ -129,3 +129,58 @@ func TestDeployKeyAttackFiresOnlyMIM005(t *testing.T) {
 		t.Errorf("fired %v, want only MIM-005", got)
 	}
 }
+
+// twoVersions is a fake Contents API with one file before and after a push.
+type twoVersions struct{ path, before, after, oldContent, newContent string }
+
+func (f twoVersions) FileAt(_ context.Context, _, path, ref string) ([]byte, error) {
+	switch {
+	case path == f.path && ref == f.before:
+		return []byte(f.oldContent), nil
+	case path == f.path && ref == f.after:
+		return []byte(f.newContent), nil
+	}
+	return nil, ghapi.ErrNotFound
+}
+
+// S6 replaces the sandbox package.json (added by scripts/setup-sandbox.sh)
+// with a copy that has a postinstall script.
+func TestPostinstallAttackFiresOnlyMIM006(t *testing.T) {
+	dir := filepath.Join("..", "..", "attacks", "files")
+	oldB, err := os.ReadFile(filepath.Join(dir, "sandbox_package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newB, err := os.ReadFile(filepath.Join(dir, "s6_package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := twoVersions{
+		path: "package.json", before: "1111111111111111111111111111111111111111",
+		after: "2222222222222222222222222222222222222222", oldContent: string(oldB), newContent: string(newB),
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"ref": "refs/heads/attack/s6-test", "before": files.before, "after": files.after,
+		"repository": map[string]any{"full_name": "mimamori-sandbox/web"},
+		"sender":     map[string]any{"login": "attacker", "type": "User"},
+		"commits":    []any{map[string]any{"added": []string{}, "modified": []string{"package.json"}}},
+	})
+	got := firedRules(t, "push", payload, files)
+	if !reflect.DeepEqual(got, []string{"MIM-006"}) {
+		t.Errorf("fired %v, want only MIM-006", got)
+	}
+
+	// The unchanged sandbox package.json must not fire anything.
+	files.newContent = string(oldB)
+	files.oldContent = ""
+	ctx := context.Background()
+	evs, err := (&normalize.Normalizer{Files: files}).Normalize(ctx, normalize.Delivery{ID: "x", Event: "push", Body: payload, ReceivedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range evs {
+		if e.ChangedField == "postinstall" || e.ChangedField == "preinstall" || e.ChangedField == "install" || e.ChangedField == "prepare" {
+			t.Errorf("the sandbox package.json itself has an install script: %+v", e)
+		}
+	}
+}

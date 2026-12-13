@@ -88,10 +88,11 @@ trap 'exit 130' INT TERM # Ctrl+C becomes a normal exit, so the EXIT trap runs
 # default_branch prints the repo's default branch, usually main.
 default_branch() { gh api "repos/$REPO" --jq .default_branch; }
 
-# push_workflow_branch <scenario> <path-in-repo> <local-file>
+# push_file_branch <scenario> <path-in-repo> <local-file>
 # Creates branch attack/<scenario>-<UTC timestamp> from the default branch and
-# commits one file to it. That commit is the push event Mimamori sees.
-push_workflow_branch() {
+# commits one file to it, adding or replacing it. That commit is the push
+# event Mimamori sees.
+push_file_branch() {
   local scenario="$1" dest="$2" src="$3" base head
   base=$(default_branch)
   head=$(gh api "repos/$REPO/git/ref/heads/$base" --jq .object.sha)
@@ -99,11 +100,18 @@ push_workflow_branch() {
   gh api -X POST "repos/$REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$head" >/dev/null
   CLEANUP_BRANCH="$branch"
   say "created branch $branch from $base"
+  # Replacing a file needs the blob SHA of the current version; a new file
+  # has none (the lookup is a 404, so the output is ignored).
+  local sha_args=() sha
+  if sha=$(gh api "repos/$REPO/contents/$dest?ref=$branch" --jq .sha 2>/dev/null); then
+    sha_args=(-f sha="$sha")
+  fi
   # The Contents API takes the file as base64 on one line.
+  # ${arr[@]+"${arr[@]}"} expands an empty array safely under set -u.
   gh api -X PUT "repos/$REPO/contents/$dest" \
-    -f message="mimamori $scenario: add $dest" \
+    -f message="mimamori $scenario: change $dest" \
     -f content="$(base64 <"$src" | tr -d '\n')" \
-    -f branch="$branch" >/dev/null
+    -f branch="$branch" ${sha_args[@]+"${sha_args[@]}"} >/dev/null
   say "pushed $dest to $branch"
 }
 

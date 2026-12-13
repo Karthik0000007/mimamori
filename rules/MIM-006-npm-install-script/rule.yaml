@@ -1,0 +1,14 @@
+id: MIM-006
+title: npm install script added or changed in package.json
+description: >
+  A push added or changed a preinstall, install, postinstall or prepare script
+  in a package.json. npm runs these automatically on npm install, on developer
+  laptops and in CI, so one line gives code execution wherever the package is
+  installed. Worms such as Shai-Hulud (2025) spread this way.
+severity: high
+owner: "@Karthik0000007"
+attack: T1195.001
+runbook: runbooks/MIM-006.md
+false_positives:
+  - A native module that needs a build step on install (for example node-gyp).
+  - prepare used to build a package that is installed from git.

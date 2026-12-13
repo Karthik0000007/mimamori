@@ -96,6 +96,12 @@ func isWorkflowFile(p string) bool {
 		(strings.HasSuffix(p, ".yml") || strings.HasSuffix(p, ".yaml"))
 }
 
+// isPackageFile matches an npm package.json anywhere in the repo, so a
+// monorepo's packages are covered too.
+func isPackageFile(p string) bool {
+	return p == "package.json" || strings.HasSuffix(p, "/package.json")
+}
+
 func (n *Normalizer) push(ctx context.Context, d Delivery) ([]store.Event, error) {
 	var p pushPayload
 	if err := json.Unmarshal(d.Body, &p); err != nil {
@@ -105,14 +111,14 @@ func (n *Normalizer) push(ctx context.Context, d Delivery) ([]store.Event, error
 		return nil, nil // a branch deletion adds no workflow content
 	}
 
-	// Collect workflow files touched by any commit in the push. A map is used
-	// as a set. GitHub caps the commits list for very large pushes; M2 moves
-	// this to the compare API behind a queue.
+	// Collect workflow and package.json files touched by any commit in the
+	// push. A map is used as a set. GitHub caps the commits list for very
+	// large pushes; the compare API would be needed to see all of them.
 	touched := map[string]bool{}
 	for _, c := range p.Commits {
 		for _, list := range [][]string{c.Added, c.Modified} {
 			for _, f := range list {
-				if isWorkflowFile(f) {
+				if isWorkflowFile(f) || isPackageFile(f) {
 					touched[f] = true
 				}
 			}
@@ -149,9 +155,84 @@ func (n *Normalizer) push(ctx context.Context, d Delivery) ([]store.Event, error
 				return nil, fmt.Errorf("fetch %s@%s: %w", path, p.Before, err)
 			}
 		}
-		evs = append(evs, workflowEvents(base, path, oldB, newB)...)
+		if isPackageFile(path) {
+			evs = append(evs, packageEvents(base, path, oldB, newB)...)
+		} else {
+			evs = append(evs, workflowEvents(base, path, oldB, newB)...)
+		}
 	}
 	return evs, nil
+}
+
+// packageEvents compares the "scripts" section of two versions of one
+// package.json. It emits one package.script_changed row per script that was
+// added, changed or removed: changed_field is the script name (for example
+// "postinstall"), old_value and new_value are the commands.
+//
+// It parses the JSON instead of comparing lines, so a dependency that happens
+// to be called "install", or a whole file on one line, is handled correctly.
+func packageEvents(base store.Event, path string, oldB, newB []byte) []store.Event {
+	newScripts, ok := packageScripts(newB)
+	if !ok {
+		return nil // npm cannot run scripts from a file it cannot parse
+	}
+	oldScripts, _ := packageScripts(oldB) // a new or broken old file counts as empty
+
+	names := make([]string, 0, len(newScripts)+len(oldScripts))
+	for name := range newScripts {
+		names = append(names, name)
+	}
+	for name := range oldScripts {
+		if _, still := newScripts[name]; !still {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+
+	var evs []store.Event
+	for _, name := range names {
+		oldCmd, had := oldScripts[name]
+		newCmd, has := newScripts[name]
+		action := ""
+		switch {
+		case !had:
+			action = "added"
+		case !has:
+			action = "removed"
+		case oldCmd != newCmd:
+			action = "changed"
+		default:
+			continue // unchanged
+		}
+		e := base
+		e.EventType = "package.script_changed"
+		e.Action = action
+		e.Target = path
+		e.ChangedField = name
+		e.OldValue = oldCmd
+		e.NewValue = newCmd
+		evs = append(evs, e)
+	}
+	return evs
+}
+
+// packageScripts returns the "scripts" object of a package.json as name ->
+// command. ok is false if the file is not valid JSON.
+func packageScripts(b []byte) (map[string]string, bool) {
+	if len(b) == 0 {
+		return nil, false
+	}
+	var pkg struct {
+		Scripts map[string]json.RawMessage `json:"scripts"`
+	}
+	if err := json.Unmarshal(b, &pkg); err != nil {
+		return nil, false
+	}
+	out := make(map[string]string, len(pkg.Scripts))
+	for name, raw := range pkg.Scripts {
+		out[name] = jsonText(raw)
+	}
+	return out, true
 }
 
 // workflowEvents compares two versions of one workflow file.

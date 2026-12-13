@@ -6,6 +6,7 @@
 #   - the repo exists (public: branch protection on private repos needs a paid plan)
 #   - it carries the mimamori-sandbox topic (attacks/lib.sh refuses repos without it)
 #   - .github/workflows/ci.yml exists and only runs echo
+#   - web has a package.json with no install scripts (scenario S6 changes it)
 #   - the default branch requires 1 approving review
 # It skips everything that is already in place, so a second run changes nothing.
 # Needs gh logged in with the workflow scope: gh auth refresh -s workflow
@@ -62,6 +63,17 @@ for name in web payments-api infra; do
       -f content="$(printf '%s' "$CI_YML" | base64 | tr -d '\n')" >/dev/null ||
       die "could not add ci.yml (does gh have the workflow scope? gh auth refresh -s workflow)"
     echo "  added .github/workflows/ci.yml"
+  fi
+
+  if [ "$name" = web ]; then
+    if gh api "repos/$repo/contents/package.json?ref=$branch" >/dev/null 2>&1; then
+      echo "  package.json exists"
+    else
+      gh api -X PUT "repos/$repo/contents/package.json" \
+        -f message="Add sandbox package.json" -f branch="$branch" \
+        -f content="$(base64 <"$(dirname "$0")/../attacks/files/sandbox_package.json" | tr -d '\n')" >/dev/null
+      echo "  added package.json"
+    fi
   fi
 
   # An unprotected branch is a 404, and gh prints that error body on stdout,

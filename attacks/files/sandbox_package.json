@@ -1,0 +1,10 @@
+{
+  "name": "mimamori-sandbox-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sandbox package for Mimamori scenario S6. It has no dependencies and is never installed.",
+  "scripts": {
+    "build": "echo build",
+    "test": "echo test"
+  }
+}

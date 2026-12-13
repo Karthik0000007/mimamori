@@ -1,0 +1,9 @@
+{
+  "expect": "alert",
+  "description": "A postinstall script is added to package.json",
+  "events": [
+    {"event_type": "package.script_changed", "action": "added", "repo": "mimamori-sandbox/web",
+     "ref": "refs/heads/feature", "actor": "mallory", "target": "package.json",
+     "changed_field": "postinstall", "new_value": "node setup.js"}
+  ]
+}
