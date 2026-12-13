@@ -1,0 +1,11 @@
+{
+  "action": "created",
+  "key": {
+    "id": 101, "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExample",
+    "url": "https://api.github.com/repos/mimamori-sandbox/web/keys/101",
+    "title": "ci-deploy", "verified": true,
+    "created_at": "2026-12-14T09:00:00Z", "read_only": false
+  },
+  "repository": {"full_name": "mimamori-sandbox/web"},
+  "sender": {"login": "mallory", "type": "User"}
+}

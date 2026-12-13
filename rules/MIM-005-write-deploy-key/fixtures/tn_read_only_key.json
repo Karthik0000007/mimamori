@@ -1,0 +1,8 @@
+{
+  "expect": "no_alert",
+  "description": "A read-only deploy key is added",
+  "events": [
+    {"event_type": "github.deploy_key", "action": "created", "repo": "mimamori-sandbox/web",
+     "actor": "alice", "target": "docs-mirror", "changed_field": "read_only", "new_value": "true"}
+  ]
+}

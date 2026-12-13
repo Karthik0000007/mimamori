@@ -103,6 +103,35 @@ func TestBranchProtectionEditedSplitsFields(t *testing.T) {
 	}
 }
 
+func TestDeployKey(t *testing.T) {
+	evs, err := (&Normalizer{}).Normalize(context.Background(), Delivery{
+		ID: "d5", Event: "deploy_key", Body: load(t, "deploy_key_created.json"), ReceivedAt: received,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 1 {
+		t.Fatalf("want 1 event, got %d", len(evs))
+	}
+	e := evs[0]
+	if e.EventType != "github.deploy_key" || e.Action != "created" || e.Target != "ci-deploy" ||
+		e.ChangedField != "read_only" || e.NewValue != "false" || e.Repo != "mimamori-sandbox/web" ||
+		e.Actor != "mallory" || e.TS != "2026-12-14T09:00:00Z" || e.EventID != "d5#0" {
+		t.Errorf("event: %+v", e)
+	}
+	// The public key text is in raw (the whole payload) but in no column a rule reads.
+	if strings.Contains(e.Target+e.NewValue+e.StepRun, "ssh-ed25519") {
+		t.Errorf("key material copied into a column: %+v", e)
+	}
+
+	// A read-only key.
+	body := strings.Replace(string(load(t, "deploy_key_created.json")), `"read_only": false`, `"read_only": true`, 1)
+	evs, err = (&Normalizer{}).Normalize(context.Background(), Delivery{ID: "d6", Event: "deploy_key", Body: []byte(body), ReceivedAt: received})
+	if err != nil || len(evs) != 1 || evs[0].NewValue != "true" {
+		t.Fatalf("read-only key: %+v, %v", evs, err)
+	}
+}
+
 func TestUnknownEventIsIgnored(t *testing.T) {
 	evs, err := (&Normalizer{}).Normalize(context.Background(), Delivery{ID: "d3", Event: "star", Body: []byte(`{}`)})
 	if err != nil || len(evs) != 0 {

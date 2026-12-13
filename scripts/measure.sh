@@ -3,11 +3,12 @@
 # the attack scripts against your sandbox org.
 # Usage: scripts/measure.sh <sandbox-repo> [runs-per-scenario]
 #
-# Runs S1 to S4 N times each (default 10), waits for the last alerts, then
-# prints a Markdown table from Postgres. Time to detect = collector receipt of
+# Runs every scenario N times each (default 10), waits for the last alerts,
+# then prints a Markdown table from Postgres. To run only some scenarios:
+#   SCENARIOS="S5 S6" scripts/measure.sh web 10 Time to detect = collector receipt of
 # the webhook (events.ingested_at) to Slack accepting the alert
 # (alerts.notified_at). Needs the collector, runner and docker Postgres running.
-# Each attack waits 30 s, so 4 x 10 runs take about 25 minutes.
+# Each attack waits 30 s plus a pause, so every 10 runs take about 6 minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,15 +25,28 @@ case "$REPO_ARG" in */*) REPO="$REPO_ARG" ;; *) REPO="$MIMAMORI_SANDBOX_ORG/$REP
 psql_q() { docker compose exec -T postgres psql -U mimamori -d mimamori -At -F '|' -c "$1"; }
 psql_q "SELECT 1" >/dev/null || { echo "cannot reach Postgres (make up)" >&2; exit 1; }
 
+# One line per scenario: name, attack script, expected rule, and the SQL
+# condition on e (events) that picks out the events this scenario caused.
+SCENARIO_TABLE="
+S1|s1_unpinned_action|MIM-001|e.ref LIKE 'refs/heads/attack/s1-%'
+S2|s2_secret_exfil|MIM-002|e.ref LIKE 'refs/heads/attack/s2-%'
+S3|s3_pr_target_checkout|MIM-004|e.ref LIKE 'refs/heads/attack/s3-%'
+S4|s4_weaken_branch_protection|MIM-003|e.changed_field = 'required_approving_review_count'
+S5|s5_deploy_key|MIM-005|e.target LIKE 'mimamori-s5-%'
+"
+SCENARIOS="${SCENARIOS:-S1 S2 S3 S4 S5}"
+
 START=$(date -u +%Y-%m-%dT%H:%M:%SZ) # same text format as the database
 declare -A OK=() # successful runs per scenario
 
-for s in s1_unpinned_action s2_secret_exfil s3_pr_target_checkout s4_weaken_branch_protection; do
-  OK[$s]=0
+for name in $SCENARIOS; do
+  line=$(grep "^$name|" <<<"$SCENARIO_TABLE") || { echo "unknown scenario $name" >&2; exit 1; }
+  IFS='|' read -r _ script _ _ <<<"$line"
+  OK[$name]=0
   for i in $(seq 1 "$N"); do
-    echo "== $s run $i/$N"
+    echo "== $name ($script) run $i/$N"
     # Run through bash: Git on Windows may not record the executable bit.
-    if bash "attacks/$s.sh" "$REPO"; then OK[$s]=$((OK[$s] + 1)); fi
+    if bash "attacks/$script.sh" "$REPO"; then OK[$name]=$((OK[$name] + 1)); fi
     sleep "$PAUSE"
   done
 done
@@ -62,7 +76,7 @@ echo "Measured $(date -u +%Y-%m-%d) against $REPO, $N runs per scenario."
 echo
 echo "| Scenario | Rule | Runs | Alerts raised | Detection rate | Median time to detect (s) | Worst (s) |"
 echo "| --- | --- | --- | --- | --- | --- | --- |"
-row S1 MIM-001 "e.ref LIKE 'refs/heads/attack/s1-%'" "${OK[s1_unpinned_action]}"
-row S2 MIM-002 "e.ref LIKE 'refs/heads/attack/s2-%'" "${OK[s2_secret_exfil]}"
-row S3 MIM-004 "e.ref LIKE 'refs/heads/attack/s3-%'" "${OK[s3_pr_target_checkout]}"
-row S4 MIM-003 "e.changed_field = 'required_approving_review_count'" "${OK[s4_weaken_branch_protection]}"
+for name in $SCENARIOS; do
+  IFS='|' read -r _ _ rule cond <<<"$(grep "^$name|" <<<"$SCENARIO_TABLE")"
+  row "$name" "$rule" "$cond" "${OK[$name]}"
+done

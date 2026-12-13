@@ -44,6 +44,7 @@ Dashed boxes are planned and not built yet.
 | [MIM-002](rules/MIM-002-secret-sent-to-network) | S2: secret sent out (Codecov, 2021) | Lines added to one workflow file reference `secrets.` and call curl, wget, nc, Invoke-WebRequest or /dev/tcp | high | T1567 |
 | [MIM-003](rules/MIM-003-branch-protection-weakened) | S4: review bypass | Branch protection is deleted, required reviews drop, a protection setting turns off, or force pushes or deletions become allowed | high | T1562 |
 | [MIM-004](rules/MIM-004-pull-request-target-checkout) | S3: poisoned pipeline execution | A `pull_request_target` workflow gains lines that check out the pull request's code | high | T1195.002 |
+| [MIM-005](rules/MIM-005-write-deploy-key) | S5: persistence through a deploy key | A deploy key that can push is added to a repo | high | T1098 |
 
 Each rule has a runbook in [runbooks/](runbooks) and alert and no-alert fixtures. Each scenario has a script in [attacks/](attacks).
 
@@ -164,6 +165,6 @@ runbooks/MIM-NNN.md
 | `internal/` | normalize (webhook to events), workflow (YAML parsing), rules, alerts, notify, respond (playbooks), store |
 | `db/` | `schema.sql` and the read-only role for Grafana |
 | `rules/`, `runbooks/`, `playbooks/`, `config/` | Detection rules, their runbooks and playbooks, trusted action owners |
-| `attacks/` | Attack scripts S1 to S4 and their workflow files |
+| `attacks/` | Attack scripts S1 to S5 and their workflow files |
 | `scripts/` | Sandbox setup and measurement |
 | `grafana/` | Provisioned datasource and dashboard |

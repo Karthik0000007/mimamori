@@ -1,0 +1,8 @@
+{
+  "expect": "no_alert",
+  "description": "A write deploy key is removed (cleanup, not an attack)",
+  "events": [
+    {"event_type": "github.deploy_key", "action": "deleted", "repo": "mimamori-sandbox/web",
+     "actor": "alice", "target": "old-deploy", "changed_field": "read_only", "new_value": "false"}
+  ]
+}

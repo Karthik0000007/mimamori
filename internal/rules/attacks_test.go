@@ -1,6 +1,6 @@
-// This test checks, offline, that each attack script's workflow really fires
-// its rule and no other. It builds the push webhook the script causes, runs it
-// through the real normalizer and runs every rule on the result. If someone
+// This test checks, offline, that each attack script really fires its rule
+// and no other. It builds the webhook the script causes, runs it through the
+// real normalizer and runs every rule on the result. If someone
 // edits a rule or an attack workflow so they no longer match, CI fails.
 package rules_test // an external test package, so it can import normalize without a cycle
 
@@ -31,9 +31,9 @@ func (f oneFile) FileAt(_ context.Context, _, path, ref string) ([]byte, error) 
 	return nil, ghapi.ErrNotFound // the file did not exist before the push
 }
 
-func firedRules(t *testing.T, path, content string) []string {
+// pushFires returns the rules fired by a push that adds one file.
+func pushFires(t *testing.T, path, content string) []string {
 	t.Helper()
-	ctx := context.Background()
 	const after = "2222222222222222222222222222222222222222"
 	payload, _ := json.Marshal(map[string]any{
 		"ref":        "refs/heads/attack/test",
@@ -43,10 +43,20 @@ func firedRules(t *testing.T, path, content string) []string {
 		"sender":     map[string]any{"login": "attacker", "type": "User"},
 		"commits":    []any{map[string]any{"added": []string{path}, "modified": []string{}}},
 	})
-	n := &normalize.Normalizer{Files: oneFile{path: path, ref: after, content: content}}
-	evs, err := n.Normalize(ctx, normalize.Delivery{ID: "attack", Event: "push", Body: payload, ReceivedAt: time.Now()})
+	return firedRules(t, "push", payload, oneFile{path: path, ref: after, content: content})
+}
+
+// firedRules normalizes one webhook and returns the IDs of the rules it fires.
+func firedRules(t *testing.T, event string, payload []byte, files ghapi.FileFetcher) []string {
+	t.Helper()
+	ctx := context.Background()
+	n := &normalize.Normalizer{Files: files}
+	evs, err := n.Normalize(ctx, normalize.Delivery{ID: "attack", Event: event, Body: payload, ReceivedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(evs) == 0 {
+		t.Fatal("the webhook produced no events")
 	}
 
 	root := filepath.Join("..", "..")
@@ -98,10 +108,24 @@ func TestAttackWorkflowsFireOnlyTheirRule(t *testing.T) {
 			}
 			// attacks/s1_unpinned_action.sh fills in the attacker org the same way.
 			content := strings.ReplaceAll(string(b), "__ATTACKER_ORG__", "mimamori-attacker")
-			got := firedRules(t, ".github/workflows/mimamori-"+file, content)
+			got := pushFires(t, ".github/workflows/mimamori-"+file, content)
 			if !reflect.DeepEqual(got, []string{want}) {
 				t.Errorf("fired %v, want only %s", got, want)
 			}
 		})
+	}
+}
+
+// S5 adds a deploy key with read_only=false. This is the deploy_key webhook
+// GitHub sends for it (key text shortened).
+func TestDeployKeyAttackFiresOnlyMIM005(t *testing.T) {
+	payload := []byte(`{"action":"created",
+		"key":{"id":1,"key":"ssh-ed25519 AAAA","title":"mimamori-s5-20261214090000",
+		       "read_only":false,"created_at":"2026-12-14T09:00:00Z"},
+		"repository":{"full_name":"mimamori-sandbox/web"},
+		"sender":{"login":"attacker","type":"User"}}`)
+	got := firedRules(t, "deploy_key", payload, nil)
+	if !reflect.DeepEqual(got, []string{"MIM-005"}) {
+		t.Errorf("fired %v, want only MIM-005", got)
 	}
 }
