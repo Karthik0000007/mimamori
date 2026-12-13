@@ -72,9 +72,11 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		// Only the path goes into the error: it never contains the token.
+		// The error holds the path and the start of GitHub's answer. The
+		// token is cut out in case a proxy or a fake server echoes headers.
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
-		return fmt.Errorf("%s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(msg)))
+		text := strings.ReplaceAll(strings.TrimSpace(string(msg)), c.Token, "[token]")
+		return fmt.Errorf("%s %s: HTTP %d: %s", method, path, resp.StatusCode, text)
 	}
 	if out == nil {
 		return nil

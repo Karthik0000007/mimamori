@@ -53,6 +53,8 @@ In GitHub, open your sandbox org, then **Settings**, **Webhooks**, **Add webhook
 - Secret: the value of `MIMAMORI_WEBHOOK_SECRET`
 - Events: choose "Let me select individual events" and tick **Pushes**, **Branch protection rules** and **Deploy keys**
 
+If you change the Payload URL with the API (`gh api -X PATCH orgs/<org>/hooks/<id>`) instead of the web page, send `config[secret]` again in the same call: GitHub replaces the whole `config`, and a webhook without its secret sends unsigned deliveries, which the collector refuses with 401.
+
 GitHub sends a `ping` first. The webhook's **Recent Deliveries** tab should show a 200 for it, and 202 for later deliveries.
 
 ## 6. See the events
