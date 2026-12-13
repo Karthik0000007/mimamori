@@ -1,0 +1,7 @@
+# MIM-007: a shell in a prod pod. The event has no GitHub repository, so
+# open_issue records "skipped" and the alert stays in Slack and Grafana.
+# Isolating the pod is not automated here: a person decides, using the runbook.
+rule_id: MIM-007
+steps:
+  - action: open_issue
+    approval: none

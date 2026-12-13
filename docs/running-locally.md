@@ -116,7 +116,7 @@ ollama serve             # if Ollama is not already running in the background
 
 The runner finds Ollama at `http://127.0.0.1:11434` and uses `qwen2.5:7b` unless `OLLAMA_URL` or `OLLAMA_MODEL` say otherwise. Each new alert gets a short summary in its thread, usually within a minute on a laptop CPU. If Ollama is not running, the thread says "Triage unavailable" and alerting carries on. Set `MIMAMORI_TRIAGE=off` to turn triage off.
 
-## 11. Falco on a local Kubernetes cluster
+## 11. Falco on a local Kubernetes cluster (scenario S7)
 
 This adds runtime events from Kubernetes next to the GitHub events. It needs Docker Desktop, kind, kubectl and Helm. On Windows:
 
@@ -136,7 +136,7 @@ kubectl comes with Docker Desktop. Open a new terminal afterwards, so the new co
    ```
 
    It creates the kind cluster `mimamori` with one nginx pod in each of the namespaces `prod` and `dev`, and installs Falco (modern eBPF probe) with falcosidekick. falcosidekick posts each Falco alert to `http://host.docker.internal:8080/webhook/falco`, which is the collector on your machine as seen from Docker Desktop.
-3. Check it: `kubectl --context kind-mimamori -n prod exec -it deploy/web -- sh -c tty` opens a shell in the prod pod, and the collector log shows `falco event stored`.
+3. Run S7 from Git Bash: `attacks/s7_exec_prod.sh`. It opens a shell in the prod pod, and MIM-007 should fire within a cycle.
 
 falcosidekick reaches the collector directly, not through the tunnel. The tunnel still exposes `/webhook/falco` to the internet, which is why it needs the token. To remove everything: `kind delete cluster --name mimamori`.
 

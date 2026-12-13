@@ -1,0 +1,10 @@
+{
+  "expect": "no_alert",
+  "description": "A different Falco rule in prod, and a GitHub event that happens to use the same words",
+  "events": [
+    {"event_id": "a", "source": "falco", "event_type": "falco.read_sensitive_file_untrusted", "action": "warning",
+     "namespace": "prod", "target": "web-7d4b9c6f5-x2kqp", "actor": "root", "step_run": "cat /etc/shadow"},
+    {"event_id": "b", "source": "github", "event_type": "falco.terminal_shell_in_container",
+     "namespace": "prod", "repo": "mimamori-sandbox/web"}
+  ]
+}

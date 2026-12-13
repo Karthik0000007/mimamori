@@ -5,10 +5,12 @@
 #
 # Runs every scenario N times each (default 10), waits for the last alerts,
 # then prints a Markdown table from Postgres. To run only some scenarios:
-#   SCENARIOS="S5 S6" scripts/measure.sh web 10 Time to detect = collector receipt of
-# the webhook (events.ingested_at) to Slack accepting the alert
-# (alerts.notified_at). Needs the collector, runner and docker Postgres running.
-# Each attack waits 30 s plus a pause, so every 10 runs take about 6 minutes.
+#   SCENARIOS="S5 S6" scripts/measure.sh web 10
+# Time to detect = collector receipt of the event (events.ingested_at) to
+# Slack accepting the alert (alerts.notified_at). Needs the collector, runner
+# and docker Postgres running, and for S7 the kind cluster (scripts/k8s-up.sh).
+# Each GitHub attack waits 30 s plus a pause, so every 10 runs take about
+# 6 minutes; S7 takes seconds per run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,15 +29,18 @@ psql_q "SELECT 1" >/dev/null || { echo "cannot reach Postgres (make up)" >&2; ex
 
 # One line per scenario: name, attack script, expected rule, and the SQL
 # condition on e (events) that picks out the events this scenario caused.
+# S7 runs against the local kind cluster (scripts/k8s-up.sh), not the repo.
+R="e.repo = '$REPO' AND"
 SCENARIO_TABLE="
-S1|s1_unpinned_action|MIM-001|e.ref LIKE 'refs/heads/attack/s1-%'
-S2|s2_secret_exfil|MIM-002|e.ref LIKE 'refs/heads/attack/s2-%'
-S3|s3_pr_target_checkout|MIM-004|e.ref LIKE 'refs/heads/attack/s3-%'
-S4|s4_weaken_branch_protection|MIM-003|e.changed_field = 'required_approving_review_count'
-S5|s5_deploy_key|MIM-005|e.target LIKE 'mimamori-s5-%'
-S6|s6_postinstall|MIM-006|e.ref LIKE 'refs/heads/attack/s6-%'
+S1|s1_unpinned_action|MIM-001|$R e.ref LIKE 'refs/heads/attack/s1-%'
+S2|s2_secret_exfil|MIM-002|$R e.ref LIKE 'refs/heads/attack/s2-%'
+S3|s3_pr_target_checkout|MIM-004|$R e.ref LIKE 'refs/heads/attack/s3-%'
+S4|s4_weaken_branch_protection|MIM-003|$R e.changed_field = 'required_approving_review_count'
+S5|s5_deploy_key|MIM-005|$R e.target LIKE 'mimamori-s5-%'
+S6|s6_postinstall|MIM-006|$R e.ref LIKE 'refs/heads/attack/s6-%'
+S7|s7_exec_prod|MIM-007|e.source = 'falco' AND e.step_run LIKE '%mimamori-s7-%'
 "
-SCENARIOS="${SCENARIOS:-S1 S2 S3 S4 S5 S6}"
+SCENARIOS="${SCENARIOS:-S1 S2 S3 S4 S5 S6 S7}"
 
 START=$(date -u +%Y-%m-%dT%H:%M:%SZ) # same text format as the database
 declare -A OK=() # successful runs per scenario
@@ -64,7 +69,7 @@ row() {
            COALESCE(ROUND(MAX(
              EXTRACT(EPOCH FROM (a.notified_at::timestamptz - e.ingested_at::timestamptz)))::numeric, 1)::text, '-')
     FROM alerts a JOIN events e ON e.event_id = a.event_id
-    WHERE a.rule_id = '$rule' AND a.first_seen >= '$START' AND e.repo = '$REPO'
+    WHERE a.rule_id = '$rule' AND a.first_seen >= '$START'
       AND a.notified_at IS NOT NULL AND $cond")
   IFS='|' read -r alerts median worst <<<"$r"
   local rate="-"
