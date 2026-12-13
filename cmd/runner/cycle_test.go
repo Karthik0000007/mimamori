@@ -24,12 +24,12 @@ type fakeNotifier struct {
 	fail bool
 }
 
-func (f *fakeNotifier) Notify(_ context.Context, a notify.Alert) error {
+func (f *fakeNotifier) Notify(_ context.Context, a notify.Alert) (notify.Posted, error) {
 	if f.fail {
-		return errors.New("slack down")
+		return notify.Posted{}, errors.New("slack down")
 	}
 	f.sent = append(f.sent, a)
-	return nil
+	return notify.Posted{}, nil
 }
 
 // clock is a settable time source for Runner.Now.

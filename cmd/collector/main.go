@@ -8,6 +8,8 @@
 //	MIMAMORI_DATABASE_URL    required; postgres://... (or an SQLite file path for local tests)
 //	GITHUB_TOKEN             fine-grained token, read-only Contents (optional for public repos)
 //	MIMAMORI_ADDR            listen address (default 127.0.0.1:8080; expose it through a tunnel)
+//	SLACK_SIGNING_SECRET     turns on POST /slack/interactions (approval clicks)
+//	SLACK_APPROVERS          required with it: comma-separated Slack user IDs allowed to decide
 package main
 
 import (
@@ -19,6 +21,7 @@ import (
 	"os/signal"
 	"time"
 
+	"github.com/Karthik0000007/mimamori/internal/approve"
 	"github.com/Karthik0000007/mimamori/internal/collector"
 	"github.com/Karthik0000007/mimamori/internal/ghapi"
 	"github.com/Karthik0000007/mimamori/internal/normalize"
@@ -69,6 +72,9 @@ func run(log *slog.Logger) error {
 		Sink:       st,
 		Log:        log,
 	}))
+	if err := slackRoute(mux, st, log); err != nil {
+		return err
+	}
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 
 	addr := os.Getenv("MIMAMORI_ADDR")
@@ -99,4 +105,23 @@ func run(log *slog.Logger) error {
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)
 	}
+}
+
+// slackRoute adds POST /slack/interactions when a signing secret is set. The
+// handler only records decisions; it holds no GitHub token.
+func slackRoute(mux *http.ServeMux, st *store.Store, log *slog.Logger) error {
+	secret := os.Getenv("SLACK_SIGNING_SECRET")
+	if secret == "" {
+		log.Info("SLACK_SIGNING_SECRET not set: approval clicks are off")
+		return nil
+	}
+	approvers := approve.ParseApprovers(os.Getenv("SLACK_APPROVERS"))
+	if approvers == nil {
+		return errors.New("SLACK_APPROVERS must list Slack user IDs (like U0123ABCD) when SLACK_SIGNING_SECRET is set")
+	}
+	mux.Handle("/slack/interactions", http.TimeoutHandler(&approve.Handler{
+		SigningSecret: []byte(secret), Approvers: approvers, Store: st, Log: log, Now: time.Now,
+	}, collector.Timeout, "timeout\n"))
+	log.Info("slack interactions on", "path", "/slack/interactions", "approvers", len(approvers))
+	return nil
 }

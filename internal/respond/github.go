@@ -18,6 +18,8 @@ type GitHub interface {
 	CreateIssue(ctx context.Context, repo, title, body string) (string, error)
 	OpenPRForBranch(ctx context.Context, repo, branch string) (number int, found bool, err error)
 	CommentOnIssue(ctx context.Context, repo string, number int, body string) error
+	SetRequiredReviews(ctx context.Context, repo, branch string, count int) error
+	DisableWorkflow(ctx context.Context, repo, file string) error
 }
 
 // Client calls the GitHub REST API with the response token. This token can
@@ -122,4 +124,25 @@ func (c *Client) CommentOnIssue(ctx context.Context, repo string, number int, bo
 		return err
 	}
 	return c.call(ctx, http.MethodPost, fmt.Sprintf("%s/issues/%d/comments", p, number), map[string]string{"body": body}, nil)
+}
+
+// SetRequiredReviews sets how many approving reviews branch needs. The branch
+// must already be protected (MIM-003 fires on an edit, so it is).
+func (c *Client) SetRequiredReviews(ctx context.Context, repo, branch string, count int) error {
+	p, err := repoPath(repo)
+	if err != nil {
+		return err
+	}
+	path := p + "/branches/" + url.PathEscape(branch) + "/protection/required_pull_request_reviews"
+	return c.call(ctx, http.MethodPatch, path, map[string]int{"required_approving_review_count": count}, nil)
+}
+
+// DisableWorkflow stops a workflow from running. file is the workflow file
+// name, e.g. "deploy.yml"; GitHub accepts it in place of the numeric ID.
+func (c *Client) DisableWorkflow(ctx context.Context, repo, file string) error {
+	p, err := repoPath(repo)
+	if err != nil {
+		return err
+	}
+	return c.call(ctx, http.MethodPut, p+"/actions/workflows/"+url.PathEscape(file)+"/disable", nil, nil)
 }
