@@ -490,3 +490,18 @@ func TestRestoreOnlyKnownReviewCount(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHubErrorsNeverContainTheToken(t *testing.T) {
+	const token = "github_pat_SECRET123"
+	// A server that echoes the Authorization header back in its error.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "bad credentials: "+r.Header.Get("Authorization"), http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	c := NewClient(token)
+	c.BaseURL = srv.URL
+	_, err := c.CreateIssue(context.Background(), "mimamori-sandbox/web", "t", "b")
+	if err == nil || strings.Contains(err.Error(), "SECRET123") {
+		t.Fatalf("error leaks the token or is missing: %v", err)
+	}
+}

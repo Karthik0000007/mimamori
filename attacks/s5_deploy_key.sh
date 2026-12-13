@@ -16,8 +16,13 @@ ssh-keygen -q -t ed25519 -N "" -C "$TITLE" -f "$TMP_DIR/key"
 say "made a throwaway key pair in $TMP_DIR"
 
 echo "S5 against $REPO: add deploy key $TITLE with write access"
-# -F read_only=false sends a JSON boolean, not the string "false".
-DELETE_KEY_ID=$(gh api -X POST "repos/$REPO/keys" \
-  -f title="$TITLE" -f key="$(cat "$TMP_DIR/key.pub")" -F read_only=false --jq .id)
+# -F read_only=false sends a JSON boolean, not the string "false". On an
+# error gh prints GitHub's message on stdout, so the ID is checked before
+# cleanup is told to delete it.
+id=$(gh api -X POST "repos/$REPO/keys" \
+  -f title="$TITLE" -f key="$(cat "$TMP_DIR/key.pub")" -F read_only=false --jq .id 2>/dev/null) ||
+  die "could not add the deploy key (are deploy keys enabled for the org? run scripts/setup-sandbox.sh)"
+[[ "$id" =~ ^[0-9]+$ ]] || die "unexpected answer from GitHub: $id"
+DELETE_KEY_ID="$id"
 say "added deploy key $DELETE_KEY_ID"
 wait_then_finish MIM-005

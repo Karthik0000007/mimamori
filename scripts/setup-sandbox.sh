@@ -8,6 +8,7 @@
 #   - .github/workflows/ci.yml exists and only runs echo
 #   - web has a package.json with no install scripts (scenario S6 changes it)
 #   - the default branch requires 1 approving review
+# It also allows deploy keys in the org (off by default; scenario S5 adds one).
 # It skips everything that is already in place, so a second run changes nothing.
 # Needs gh logged in with the workflow scope: gh auth refresh -s workflow
 set -euo pipefail
@@ -22,6 +23,13 @@ ORG="${1:-}"
 [ "$(lower "$ORG")" = "$(lower "$MIMAMORI_SANDBOX_ORG")" ] ||
   die "$ORG is not MIMAMORI_SANDBOX_ORG ($MIMAMORI_SANDBOX_ORG): refusing to run"
 command -v gh >/dev/null || die "gh CLI not found"
+
+if [ "$(gh api "orgs/$ORG" --jq .deploy_keys_enabled_for_repositories)" = true ]; then
+  echo "$ORG: deploy keys already allowed"
+else
+  gh api -X PATCH "orgs/$ORG" -F deploy_keys_enabled_for_repositories=true >/dev/null
+  echo "$ORG: allowed deploy keys (scenario S5 adds one)"
+fi
 
 CI_YML='name: ci
 on: [push, pull_request]

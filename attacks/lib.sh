@@ -71,7 +71,7 @@ cleanup() {
       echo "WARNING: could not restore required reviews on $REPO:$RESTORE_BRANCH; run scripts/setup-sandbox.sh" >&2
     fi
   fi
-  if [ -n "$DELETE_KEY_ID" ]; then
+  if [[ "$DELETE_KEY_ID" =~ ^[0-9]+$ ]]; then
     if gh api -X DELETE "repos/$REPO/keys/$DELETE_KEY_ID" >/dev/null; then
       say "cleanup: deleted deploy key $DELETE_KEY_ID"
     else
