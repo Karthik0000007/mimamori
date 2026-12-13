@@ -26,11 +26,12 @@ flowchart LR
   A --> G[Grafana<br/>read-only role]
   ATK[attacks/*.sh] -- sandbox org only --> GH
   CI[CI: make check] -. fixtures on SQLite and Postgres .-> R
-  A -.-> RESP[response engine<br/>with Slack approvals]
+  A --> RESP[response engine<br/>playbooks, Slack approvals]
+  RESP -- sandbox org only --> GH
   A -.-> LLM[LLM triage<br/>local model, no tools]
   K8S[Falco on Kubernetes] -.-> C
   classDef planned stroke-dasharray: 5 5,color:#888
-  class RESP,LLM,K8S planned
+  class LLM,K8S planned
 ```
 
 Dashed boxes are planned and not built yet.
@@ -52,7 +53,9 @@ Each rule has a playbook in `playbooks/MIM-NNN.yaml`: ordered steps, each with `
 
 - `open_issue` opens an issue in the sandbox repo with the alert and the runbook link.
 - `comment_pr` comments on the open pull request for the pushed branch, or is skipped if there is none.
-- Steps marked `required` (`restore_protection`, `disable_workflow`) are stored as `pending` in the `actions` table and are not run.
+- Steps marked `required` (`restore_protection`, `disable_workflow`) are stored as `pending` in the `actions` table. With a Slack bot token, the runner replies in the alert's thread with Approve and Reject buttons.
+
+A click goes to `POST /slack/interactions` on the collector. It checks Slack's HMAC-SHA256 signature in constant time, rejects requests older than 5 minutes (so a captured click cannot be replayed), accepts only user IDs in `SLACK_APPROVERS`, and records the decision with `... WHERE status = 'pending'`, so the first decision wins and a second click changes nothing. The collector holds no GitHub token: the runner runs approved steps on its next cycle and replaces the buttons with the result. `restore_protection` puts the review count back to its value before the event; anything it cannot restore exactly is marked failed for a person to fix.
 
 The response token (`MIMAMORI_RESPONSE_TOKEN`) can write, so only the runner holds it. Every action checks that the repo is in `MIMAMORI_SANDBOX_ORG` and records `refused` otherwise. Event text goes into the issue inside a code block, so it cannot add links or @mentions. Turning response on does not touch old alerts: playbooks start only for alerts raised after the first run with a token.
 

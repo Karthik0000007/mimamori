@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Karthik0000007/mimamori/internal/alerts"
+	"github.com/Karthik0000007/mimamori/internal/notify"
 	"github.com/Karthik0000007/mimamori/internal/rules"
 	"github.com/Karthik0000007/mimamori/internal/store"
 )
@@ -56,6 +57,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments"):
 		w.WriteHeader(http.StatusCreated)
 		w.Write([]byte(`{}`))
+	case r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/required_pull_request_reviews"):
+		w.Write([]byte(`{}`))
+	case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/disable"):
+		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.NotFound(w, r)
 	}
@@ -312,9 +317,15 @@ func TestEngineOnPostgres(t *testing.T) {
 
 	fake := &fakeGitHub{}
 	e := engineOn(t, fake, s)
+	slack := &fakeSlack{}
+	e.Slack = slack
 	addAlert(t, s, "MIM-003", store.Event{
 		EventID: "pg#0", EventType: "github.branch_protection_rule", Repo: "mimamori-sandbox/web", Ref: "main",
+		ChangedField: "required_approving_review_count", OldValue: "2", NewValue: "0",
 	}, t0)
+	if err := SaveAlertPost(ctx, s.DB, s.Dialect, "MIM-003", "pg#0", notify.Posted{Channel: "C1", TS: "1.1"}); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ { // the second cycle must change nothing
 		if _, err := e.Cycle(ctx, 50); err != nil {
 			t.Fatal(err)
@@ -323,7 +334,159 @@ func TestEngineOnPostgres(t *testing.T) {
 	if got := statuses(t, s, "pg#0"); strings.Join(got, " ") != "open_issue=done restore_protection=pending" {
 		t.Errorf("statuses = %v", got)
 	}
-	if fake.count() != 1 {
-		t.Errorf("GitHub calls = %d, want 1", fake.count())
+	if fake.count() != 1 || len(slack.posts) != 1 {
+		t.Errorf("GitHub calls = %d (want 1), approval posts = %d (want 1)", fake.count(), len(slack.posts))
+	}
+	if _, err := s.DB.Exec("UPDATE actions SET status = 'approved', decided_by = 'UAPPROVER1' WHERE step = 2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Cycle(ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	if got := statuses(t, s, "pg#0"); got[1] != "restore_protection=done" || len(slack.updates) != 1 {
+		t.Errorf("after approval: statuses %v, updates %v", got, slack.updates)
+	}
+}
+
+// fakeSlack records approval requests and message updates.
+type fakeSlack struct {
+	posts   []string // "thread|text"
+	blocks  [][]any
+	updates []string // "ts|text"
+}
+
+func (f *fakeSlack) Post(_ context.Context, thread, text string, blocks []any) (string, error) {
+	f.posts = append(f.posts, thread+"|"+text)
+	f.blocks = append(f.blocks, blocks)
+	return fmt.Sprintf("2000.%d", len(f.posts)), nil
+}
+
+func (f *fakeSlack) Update(_ context.Context, ts, text string) error {
+	f.updates = append(f.updates, ts+"|"+text)
+	return nil
+}
+
+func decideStep(t *testing.T, s *store.Store, event string, step int, status string) {
+	t.Helper()
+	if _, err := s.DB.Exec("UPDATE actions SET status = ?, decided_by = 'UAPPROVER1' WHERE event_id = ? AND step = ?", status, event, step); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestApprovalRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	fake := &fakeGitHub{}
+	e, s := newEngine(t, fake)
+	slack := &fakeSlack{}
+	e.Slack = slack
+	addAlert(t, s, "MIM-003", store.Event{
+		EventID: "bp#0", EventType: "github.branch_protection_rule", Repo: "mimamori-sandbox/web", Ref: "main",
+		ChangedField: "required_approving_review_count", OldValue: "1", NewValue: "0",
+	}, t0)
+	if err := SaveAlertPost(ctx, s.DB, s.Dialect, "MIM-003", "bp#0", notify.Posted{Channel: "C1", TS: "1000.1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Cycle 1: issue opened, approval requested once, in the alert's thread.
+	for i := 0; i < 2; i++ {
+		if _, err := e.Cycle(ctx, 50); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(slack.posts) != 1 || !strings.HasPrefix(slack.posts[0], "1000.1|Approval needed: restore_protection") {
+		t.Fatalf("approval posts = %v", slack.posts)
+	}
+	if !strings.Contains(fmt.Sprint(slack.blocks[0]), "MIM-003|bp#0|2") {
+		t.Errorf("buttons do not carry the step: %v", slack.blocks[0])
+	}
+
+	// A person approves in Slack (the collector records it); the runner acts.
+	decideStep(t, s, "bp#0", 2, StatusApproved)
+	calls := fake.count()
+	if _, err := e.Cycle(ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	if fake.count() != calls+1 || fake.calls[calls] != "PATCH /repos/mimamori-sandbox/web/branches/main/protection/required_pull_request_reviews" {
+		t.Errorf("calls = %v", fake.calls)
+	}
+	if got := fake.bodies[calls]["required_approving_review_count"]; got != float64(1) {
+		t.Errorf("restored count = %v, want 1", got)
+	}
+	if got := statuses(t, s, "bp#0"); got[1] != "restore_protection=done" {
+		t.Errorf("statuses = %v", got)
+	}
+	if len(slack.updates) != 1 || !strings.Contains(slack.updates[0], "approved by <@UAPPROVER1>: done") {
+		t.Errorf("updates = %v", slack.updates)
+	}
+
+	// Nothing more happens on later cycles.
+	if _, err := e.Cycle(ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	if len(slack.posts) != 1 || len(slack.updates) != 1 || fake.count() != calls+1 {
+		t.Errorf("extra activity: posts %d, updates %d, calls %d", len(slack.posts), len(slack.updates), fake.count())
+	}
+}
+
+func TestRejectedStepChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	fake := &fakeGitHub{}
+	e, s := newEngine(t, fake)
+	slack := &fakeSlack{}
+	e.Slack = slack
+	addAlert(t, s, "MIM-001", store.Event{
+		EventID: "u#0", EventType: "workflow.uses_added", Repo: "mimamori-sandbox/web",
+		Ref: "refs/heads/attack/s1", WorkflowPath: ".github/workflows/mimamori-s1.yml",
+	}, t0)
+	SaveAlertPost(ctx, s.DB, s.Dialect, "MIM-001", "u#0", notify.Posted{Channel: "C1", TS: "1000.2"})
+	if _, err := e.Cycle(ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	decideStep(t, s, "u#0", 3, StatusRejected)
+	calls := fake.count()
+	if _, err := e.Cycle(ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	if fake.count() != calls {
+		t.Errorf("a rejected step called GitHub: %v", fake.calls[calls:])
+	}
+	if len(slack.updates) != 1 || !strings.Contains(slack.updates[0], "rejected by <@UAPPROVER1>") {
+		t.Errorf("updates = %v", slack.updates)
+	}
+}
+
+func TestApprovedDisableWorkflow(t *testing.T) {
+	ctx := context.Background()
+	fake := &fakeGitHub{}
+	e, s := newEngine(t, fake)
+	addAlert(t, s, "MIM-001", store.Event{
+		EventID: "w#0", EventType: "workflow.uses_added", Repo: "mimamori-sandbox/web",
+		Ref: "refs/heads/attack/s1", WorkflowPath: ".github/workflows/mimamori-s1.yml",
+	}, t0)
+	if _, err := e.Cycle(ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	decideStep(t, s, "w#0", 3, StatusApproved)
+	if _, err := e.Cycle(ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	if last := fake.calls[len(fake.calls)-1]; last != "PUT /repos/mimamori-sandbox/web/actions/workflows/mimamori-s1.yml/disable" {
+		t.Errorf("last call = %s", last)
+	}
+	if got := statuses(t, s, "w#0"); got[2] != "disable_workflow=done" {
+		t.Errorf("statuses = %v", got)
+	}
+}
+
+func TestRestoreOnlyKnownReviewCount(t *testing.T) {
+	e := &Engine{GitHub: nil}
+	for _, it := range []Item{
+		{ChangedField: "allow_force_pushes_enforcement_level", OldValue: "off", Ref: "main"},
+		{ChangedField: "required_approving_review_count", OldValue: "", Ref: "main"},
+		{ChangedField: "required_approving_review_count", OldValue: "1", Ref: "release/*"},
+	} {
+		if status, _ := e.restoreProtection(context.Background(), it); status != StatusFailed {
+			t.Errorf("%+v: status %s, want failed (and no GitHub call)", it, status)
+		}
 	}
 }

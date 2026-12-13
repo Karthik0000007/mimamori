@@ -1,5 +1,6 @@
-// Package notify sends alerts to people. M2 posts one Slack message per alert
-// through an incoming webhook; incident grouping and threads come in M3.
+// Package notify sends alerts to people: one Slack message per alert, either
+// through a bot token (chat.postMessage, which allows threads and buttons) or
+// through an incoming webhook (simpler, but no threads).
 package notify
 
 import (
@@ -25,10 +26,16 @@ type Alert struct {
 	RunbookURL              string
 }
 
+// Posted identifies a Slack message. It is empty when the notifier cannot
+// tell (incoming webhooks and the log notifier do not return one).
+type Posted struct {
+	Channel, TS string // TS is Slack's message ID, used to reply in its thread
+}
+
 // Notifier delivers an alert. The runner only depends on this interface, so
 // tests can use a fake and local runs can log instead of posting to Slack.
 type Notifier interface {
-	Notify(ctx context.Context, a Alert) error
+	Notify(ctx context.Context, a Alert) (Posted, error)
 }
 
 // fieldLimit caps each attacker-controlled field in a message.
@@ -102,7 +109,11 @@ type slackMessage struct {
 
 // Notify posts one alert. Any non-200 answer is an error, so the runner keeps
 // the alert pending and retries on the next tick.
-func (s *Slack) Notify(ctx context.Context, a Alert) error {
+func (s *Slack) Notify(ctx context.Context, a Alert) (Posted, error) {
+	return Posted{}, s.post(ctx, a)
+}
+
+func (s *Slack) post(ctx context.Context, a Alert) error {
 	body, err := json.Marshal(slackMessage{Text: Format(a)})
 	if err != nil {
 		return err
@@ -137,8 +148,8 @@ type Log struct {
 	Logger *slog.Logger
 }
 
-func (l *Log) Notify(_ context.Context, a Alert) error {
+func (l *Log) Notify(_ context.Context, a Alert) (Posted, error) {
 	l.Logger.Info("alert", "rule", a.RuleID, "severity", a.Severity, "repo", a.Repo,
 		"ref", a.Ref, "actor", a.Actor, "target", a.Target, "event", a.EventID)
-	return nil
+	return Posted{}, nil
 }

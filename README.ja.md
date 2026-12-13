@@ -28,11 +28,12 @@ flowchart LR
   A --> G[Grafana<br/>読み取り専用]
   ATK[attacks/*.sh] -- サンドボックスだけ --> GH
   CI[CI: make check] -. SQLite と Postgres でテスト .-> R
-  A -.-> RESP[対応エンジン<br/>Slack で承認]
+  A --> RESP[対応エンジン<br/>プレイブック、Slack で承認]
+  RESP -- サンドボックスだけ --> GH
   A -.-> LLM[LLM トリアージ<br/>ローカルモデル]
   K8S[Kubernetes の Falco] -.-> C
   classDef planned stroke-dasharray: 5 5,color:#888
-  class RESP,LLM,K8S planned
+  class LLM,K8S planned
 ```
 
 点線の部分は、これから作る予定です。まだありません。
@@ -54,7 +55,9 @@ flowchart LR
 
 - `open_issue` は、サンドボックスのリポジトリに issue を作ります。アラートの内容とランブックのリンクを書きます。
 - `comment_pr` は、そのブランチの PR にコメントします。PR がなければ、スキップします。
-- `required` の手順（`restore_protection`、`disable_workflow`）は、`actions` テーブルに `pending` として保存します。実行はしません。
+- `required` の手順（`restore_protection`、`disable_workflow`）は、`actions` テーブルに `pending` として保存します。Slack のボットトークンがあれば、ランナーはアラートのスレッドに「承認」と「却下」のボタンを送ります。
+
+クリックは、コレクターの `POST /slack/interactions` に届きます。コレクターは、Slack の HMAC-SHA256 署名を一定時間で比べます。5 分より古いリクエストは拒否します。だから、盗んだクリックを後で使えません。`SLACK_APPROVERS` のユーザー ID だけを受け付けます。決定は `... WHERE status = 'pending'` で保存します。だから、最初の決定が有効で、2 回目のクリックは何も変えません。コレクターは GitHub のトークンを持ちません。承認された手順は、ランナーが次のサイクルで実行して、ボタンを結果の文に変えます。`restore_protection` は、レビュー数をイベントの前の値に戻します。正確に戻せない場合は failed にして、人が直します。
 
 対応用のトークン（`MIMAMORI_RESPONSE_TOKEN`）は書き込みができます。だから、ランナーだけが持ちます。すべての操作で、リポジトリが `MIMAMORI_SANDBOX_ORG` の中か確認します。外なら `refused` にします。イベントの文字は issue のコードブロックの中に入れます。だから、リンクや @メンションになりません。対応をオンにしても、古いアラートには何もしません。トークンを入れて最初に動いたあとのアラートだけが対象です。
 

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,12 +14,14 @@ import (
 
 // Action statuses (see the actions table in db/schema.sql).
 const (
-	StatusQueued  = "queued"
-	StatusPending = "pending"
-	StatusDone    = "done"
-	StatusFailed  = "failed"
-	StatusSkipped = "skipped"
-	StatusRefused = "refused"
+	StatusQueued   = "queued"
+	StatusPending  = "pending"
+	StatusApproved = "approved" // set by the collector after a verified Slack click
+	StatusRejected = "rejected" // set by the collector; final
+	StatusDone     = "done"
+	StatusFailed   = "failed"
+	StatusSkipped  = "skipped"
+	StatusRefused  = "refused"
 )
 
 // sinceKey is the runner_state row that records when response was first
@@ -31,13 +35,21 @@ type RuleInfo struct {
 	RunbookURL string
 }
 
-// Engine starts playbooks and runs their safe steps.
+// Messenger posts and edits Slack messages (notify.SlackBot in production).
+type Messenger interface {
+	Post(ctx context.Context, threadTS, text string, blocks []any) (string, error)
+	Update(ctx context.Context, ts, text string) error
+}
+
+// Engine starts playbooks, runs their safe steps, asks for approval of the
+// risky ones in Slack, and runs those once a person approved them.
 type Engine struct {
 	Store      *store.Store
 	Playbooks  map[string]*Playbook
 	Rules      map[string]RuleInfo
 	GitHub     GitHub
-	SandboxOrg string // every GitHub write must stay inside this org
+	Slack      Messenger // nil: no approval requests are posted
+	SandboxOrg string    // every GitHub write must stay inside this org
 	Log        *slog.Logger
 	Now        func() time.Time
 }
@@ -55,13 +67,25 @@ type Item struct {
 	EventTime          string
 }
 
-// Cycle starts playbooks for new notified alerts, then runs queued steps.
-// It returns how many steps it ran.
+// Cycle starts playbooks for new notified alerts, runs queued and approved
+// steps, posts approval requests and closes decided ones in Slack. It returns
+// how many steps it ran.
 func (e *Engine) Cycle(ctx context.Context, limit int) (int, error) {
 	if err := e.start(ctx, limit); err != nil {
 		return 0, err
 	}
-	return e.runQueued(ctx, limit)
+	n, err := e.run(ctx, StatusQueued, limit)
+	if err != nil {
+		return n, err
+	}
+	m, err := e.run(ctx, StatusApproved, limit)
+	if err != nil || e.Slack == nil {
+		return n + m, err
+	}
+	if err := e.askApproval(ctx, limit); err != nil {
+		return n + m, err
+	}
+	return n + m, e.closeDecided(ctx, limit)
 }
 
 // start inserts the playbook steps of every notified alert that has none yet.
@@ -152,15 +176,15 @@ func (e *Engine) itemsWithStatus(ctx context.Context, status string, limit int) 
 	return out, rows.Err()
 }
 
-// runQueued runs every queued (automatic) step.
-func (e *Engine) runQueued(ctx context.Context, limit int) (int, error) {
-	items, err := e.itemsWithStatus(ctx, StatusQueued, limit)
+// run executes every step in status from: queued (automatic) or approved.
+func (e *Engine) run(ctx context.Context, from string, limit int) (int, error) {
+	items, err := e.itemsWithStatus(ctx, from, limit)
 	if err != nil {
 		return 0, err
 	}
 	for _, it := range items {
 		status, detail := e.execute(ctx, it)
-		if err := e.finish(ctx, it, StatusQueued, status, detail); err != nil {
+		if err := e.finish(ctx, it, from, status, detail); err != nil {
 			return 0, err
 		}
 		e.Log.Info("action", "rule", it.RuleID, "event", it.EventID, "action", it.Action, "status", status, "detail", detail)
@@ -216,8 +240,39 @@ func (e *Engine) execute(ctx context.Context, it Item) (string, string) {
 			return StatusFailed, err.Error()
 		}
 		return StatusDone, fmt.Sprintf("commented on #%d", n)
+	case ActRestoreProtection:
+		return e.restoreProtection(ctx, it)
+	case ActDisableWorkflow:
+		file := path.Base(it.Workflow)
+		if it.Workflow == "" || file == "." || file == "/" {
+			return StatusSkipped, "event has no workflow file"
+		}
+		if err := e.GitHub.DisableWorkflow(ctx, it.Repo, file); err != nil {
+			return StatusFailed, err.Error()
+		}
+		return StatusDone, "disabled " + file
 	}
 	return StatusFailed, "action " + it.Action + " cannot run automatically"
+}
+
+// restoreProtection puts the required review count back to its value before
+// the event. Only that setting on a plain branch name can be restored
+// automatically; anything else is reported for a human to fix.
+func (e *Engine) restoreProtection(ctx context.Context, it Item) (string, string) {
+	if it.ChangedField != "required_approving_review_count" {
+		return StatusFailed, "only a lowered review count can be restored automatically; fix " + it.ChangedField + " by hand"
+	}
+	n, err := strconv.Atoi(it.OldValue)
+	if err != nil || n < 0 || n > 6 { // GitHub allows 0 to 6 required reviews
+		return StatusFailed, "previous review count is unknown"
+	}
+	if it.Ref == "" || strings.ContainsAny(it.Ref, "*?[") {
+		return StatusFailed, "protection pattern " + it.Ref + " is not a single branch"
+	}
+	if err := e.GitHub.SetRequiredReviews(ctx, it.Repo, it.Ref, n); err != nil {
+		return StatusFailed, err.Error()
+	}
+	return StatusDone, fmt.Sprintf("required reviews on %s restored to %d", it.Ref, n)
 }
 
 func (e *Engine) issueTitle(it Item) string {

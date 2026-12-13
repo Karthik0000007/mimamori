@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS runner_state (
 
 -- One row per playbook step of an alert (the response engine). status is one
 -- of: queued (safe step, runs next cycle), pending (waits for approval),
--- done, failed, skipped (nothing to do) or refused (repo outside the sandbox).
+-- approved or rejected (decided in Slack), done, failed, skipped (nothing to
+-- do) or refused (repo outside the sandbox).
 -- The primary key means a playbook can never start twice for one alert.
 CREATE TABLE IF NOT EXISTS actions (
   rule_id    TEXT NOT NULL,
@@ -78,3 +79,17 @@ CREATE TABLE IF NOT EXISTS actions (
 );
 
 CREATE INDEX IF NOT EXISTS actions_status ON actions (status);
+
+-- Slack messages the runner posted, so it can reply in an alert's thread and
+-- later edit an approval request. step 0 is the alert itself; step N is the
+-- approval request for playbook step N. closed_at is set once the buttons
+-- were replaced by the result.
+CREATE TABLE IF NOT EXISTS slack_posts (
+  rule_id   TEXT NOT NULL,
+  event_id  TEXT NOT NULL,
+  step      INTEGER NOT NULL,
+  channel   TEXT NOT NULL,
+  ts        TEXT NOT NULL,
+  closed_at TEXT,
+  PRIMARY KEY (rule_id, event_id, step)
+);

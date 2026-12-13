@@ -5,7 +5,11 @@
 //
 //	MIMAMORI_DATABASE_URL  required; postgres://...
 //	RUNNER_INTERVAL        time between cycles (default 15s)
-//	SLACK_WEBHOOK_URL      Slack incoming webhook; if unset, alerts are only logged
+//	SLACK_BOT_TOKEN        Slack bot token (chat:write); with SLACK_CHANNEL, alerts get
+//	                       threads and approval buttons
+//	SLACK_CHANNEL          channel ID for the bot, e.g. C0123456789
+//	SLACK_WEBHOOK_URL      Slack incoming webhook, used if there is no bot token
+//	                       (no threads, no buttons); if neither is set, alerts are only logged
 //	MIMAMORI_RUNBOOK_BASE  prefix for runbook links
 //	                       (default https://github.com/Karthik0000007/mimamori/blob/main/)
 //	MIMAMORI_RESPONSE_TOKEN  GitHub token for playbook actions; if unset, no playbooks run
@@ -89,10 +93,19 @@ func run(log *slog.Logger, rulesDir, config, playbookDir string, once bool) erro
 	}
 
 	var n notify.Notifier = &notify.Log{Logger: log}
-	if url := os.Getenv("SLACK_WEBHOOK_URL"); url != "" {
-		n = notify.NewSlack(url)
-	} else {
-		log.Warn("SLACK_WEBHOOK_URL not set: alerts are logged only")
+	var bot *notify.SlackBot
+	token, channel := os.Getenv("SLACK_BOT_TOKEN"), os.Getenv("SLACK_CHANNEL")
+	switch {
+	case token != "" && channel != "":
+		bot = notify.NewSlackBot(token, channel)
+		n = bot
+	case token != "":
+		return errors.New("SLACK_BOT_TOKEN is set but SLACK_CHANNEL is not")
+	case os.Getenv("SLACK_WEBHOOK_URL") != "":
+		n = notify.NewSlack(os.Getenv("SLACK_WEBHOOK_URL"))
+		log.Warn("using the Slack incoming webhook: no threads and no approval buttons")
+	default:
+		log.Warn("no Slack settings: alerts are logged only")
 	}
 	base := os.Getenv("MIMAMORI_RUNBOOK_BASE")
 	if base == "" {
@@ -102,6 +115,13 @@ func run(log *slog.Logger, rulesDir, config, playbookDir string, once bool) erro
 	r := &Runner{Store: st, Rules: all, Notifier: n, RunbookBase: base, Log: log, Now: time.Now}
 	if r.Respond, err = responseEngine(log, st, all, base, playbookDir); err != nil {
 		return err
+	}
+	// A nil *SlackBot stored in an interface is not == nil, so only set it
+	// when there is a bot; otherwise approval requests stay off.
+	if r.Respond != nil && bot != nil {
+		r.Respond.Slack = bot
+	} else if r.Respond != nil {
+		log.Warn("no Slack bot: approval requests are not posted; required steps stay pending")
 	}
 	log.Info("runner started", "rules", len(all), "interval", interval.String(), "db", st.Dialect.String())
 	if once {

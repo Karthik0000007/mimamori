@@ -141,12 +141,17 @@ func (r *Runner) notifyPending(ctx context.Context) (int, error) {
 				msg.RunbookURL = strings.TrimSuffix(r.RunbookBase, "/") + "/" + rule.Runbook
 			}
 		}
-		if err := r.Notifier.Notify(ctx, msg); err != nil {
-			// notify errors never contain the webhook URL (see internal/notify).
+		posted, err := r.Notifier.Notify(ctx, msg)
+		if err != nil {
+			// notify errors never contain the webhook URL or token (see internal/notify).
 			r.Log.Warn("notify failed, will retry next cycle", "rule", a.RuleID, "event", a.EventID, "err", err)
 			continue
 		}
 		if err := alerts.MarkNotified(ctx, db, d, a.RuleID, a.EventID, r.Now()); err != nil {
+			return sent, err
+		}
+		// Remember the Slack message so approvals and triage reply in its thread.
+		if err := respond.SaveAlertPost(ctx, db, d, a.RuleID, a.EventID, posted); err != nil {
 			return sent, err
 		}
 		sent++

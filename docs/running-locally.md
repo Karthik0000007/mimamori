@@ -82,13 +82,28 @@ In a third terminal:
 make runner
 ```
 
-Every `RUNNER_INTERVAL` (15 s by default) it runs every rule, writes new alerts and posts them to `SLACK_WEBHOOK_URL`. Without a Slack URL it only logs them. To see the alerts:
+Every `RUNNER_INTERVAL` (15 s by default) it runs every rule, writes new alerts and posts them to Slack: through the bot (`SLACK_BOT_TOKEN`, section 9) if it is set, otherwise through `SLACK_WEBHOOK_URL`. Without either it only logs them. To see the alerts:
 
 ```sh
 docker compose exec postgres psql -U mimamori -c "select rule_id, repo, first_seen, notified_at from alerts order by first_seen desc limit 5"
 ```
 
-## 9. Protect main on the Mimamori repo itself
+## 9. Response engine and Slack approvals
+
+Playbooks need a second GitHub token that can write. Create a fine-grained token with resource owner = your sandbox org, all repositories, and these repository permissions: Issues, Pull requests, Administration and Actions, each "Read and write". Put it in `.env` as `MIMAMORI_RESPONSE_TOKEN`. Only the runner reads it.
+
+Approval buttons and threads need a Slack app with a bot token. In https://api.slack.com/apps, open your app, then:
+
+1. **OAuth & Permissions:** under "Bot Token Scopes" add `chat:write`. Click **Install to Workspace** (or **Reinstall**) and copy the "Bot User OAuth Token" (`xoxb-...`) into `.env` as `SLACK_BOT_TOKEN`.
+2. In Slack, open `#mimamori-alerts`, type `/invite @YourAppName` and send it, so the bot can post there.
+3. Right-click the channel name, choose **View channel details**, and copy the channel ID at the bottom (`C...`) into `.env` as `SLACK_CHANNEL`.
+4. **Basic Information:** copy the **Signing Secret** into `.env` as `SLACK_SIGNING_SECRET`.
+5. In Slack, click your profile picture, then **Profile**, the three dots, and **Copy member ID** (`U...`). Put it in `.env` as `SLACK_APPROVERS` (several IDs: separate them with commas).
+6. Restart the collector and start the tunnel. **Interactivity & Shortcuts:** turn it on and set the Request URL to `https://<your-tunnel>.trycloudflare.com/slack/interactions`. The tunnel URL changes on every restart, so update it here when it does.
+
+With a bot token, the runner posts each alert, then replies in its thread with Approve and Reject buttons for every step marked `approval: required`. A click is checked in the collector (Slack signature, timestamp at most 5 minutes old, user in `SLACK_APPROVERS`) and only recorded. The runner runs approved steps on its next cycle and replaces the buttons with the result.
+
+## 10. Protect main on the Mimamori repo itself
 
 After the first push, require a pull request and a green `check` job (the job in `.github/workflows/ci.yml`) before anything merges to `main`:
 
