@@ -1,0 +1,35 @@
+{
+ "uuid": "3f0e7a52-6c1d-4b8e-9a51-0c2d6e8f1a01",
+ "hostname": "mimamori-control-plane",
+ "output": "08:19:43.758898851: Notice A shell was spawned in a container with an attached terminal | evt_type=execve user=root user_uid=0 user_loginuid=-1 process=sh proc_exepath=/bin/busybox parent=runc command=sh -c tty; echo winpty-done terminal=34816 exe_flags=EXE_WRITABLE|EXE_LOWER_LAYER container_id=286e59276ecf container_name=nginx container_image_repository=docker.io/library/nginx container_image_tag=1.27-alpine k8s_pod_name=web-7ffdd445f4-zhvb9 k8s_ns_name=prod",
+ "output_fields": {
+  "container.id": "286e59276ecf",
+  "container.image.repository": "docker.io/library/nginx",
+  "container.image.tag": "1.27-alpine",
+  "container.name": "nginx",
+  "evt.arg.flags": "EXE_WRITABLE|EXE_LOWER_LAYER",
+  "evt.time": 1797149983758898851,
+  "evt.type": "execve",
+  "k8s.ns.name": "prod",
+  "k8s.pod.name": "web-7ffdd445f4-zhvb9",
+  "proc.cmdline": "sh -c tty; echo winpty-done",
+  "proc.exepath": "/bin/busybox",
+  "proc.name": "sh",
+  "proc.pname": "runc",
+  "proc.tty": 34816,
+  "user.loginuid": -1,
+  "user.name": "root",
+  "user.uid": 0
+ },
+ "priority": "Notice",
+ "rule": "Terminal shell in container",
+ "source": "syscall",
+ "tags": [
+  "T1059",
+  "container",
+  "maturity_stable",
+  "mitre_execution",
+  "shell"
+ ],
+ "time": "2026-12-13T08:19:43.758898851Z"
+}

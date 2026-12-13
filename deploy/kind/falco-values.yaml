@@ -1,0 +1,21 @@
+# Helm values for the falcosecurity/falco chart (version pinned in
+# scripts/k8s-up.sh). Falco watches system calls with the modern eBPF probe
+# and sends each alert to falcosidekick, which forwards it to the Mimamori
+# collector. The bearer token is passed by k8s-up.sh, never stored here.
+driver:
+  kind: modern_ebpf
+tty: true # print alerts at once instead of buffering them
+falco:
+  json_output: true
+  json_include_output_property: true
+falcosidekick:
+  enabled: true
+  replicaCount: 1 # the default of 2 is for production
+  webui:
+    enabled: false
+  config:
+    webhook:
+      # host.docker.internal is the Windows or macOS host as seen from
+      # Docker Desktop containers, where the collector listens.
+      address: http://host.docker.internal:8080/webhook/falco
+      minimumpriority: notice
