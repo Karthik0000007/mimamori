@@ -46,6 +46,16 @@ Dashed boxes are planned and not built yet.
 
 Each rule has a runbook in [runbooks/](runbooks) and alert and no-alert fixtures. Each scenario has a script in [attacks/](attacks).
 
+## Response
+
+Each rule has a playbook in `playbooks/MIM-NNN.yaml`: ordered steps, each with `approval: none` or `approval: required`. After an alert reaches Slack, the runner starts its playbook:
+
+- `open_issue` opens an issue in the sandbox repo with the alert and the runbook link.
+- `comment_pr` comments on the open pull request for the pushed branch, or is skipped if there is none.
+- Steps marked `required` (`restore_protection`, `disable_workflow`) are stored as `pending` in the `actions` table and are not run.
+
+The response token (`MIMAMORI_RESPONSE_TOKEN`) can write, so only the runner holds it. Every action checks that the repo is in `MIMAMORI_SANDBOX_ORG` and records `refused` otherwise. Event text goes into the issue inside a code block, so it cannot add links or @mentions. Turning response on does not touch old alerts: playbooks start only for alerts raised after the first run with a token.
+
 ## Results
 
 All 40 scripted attacks were detected. The numbers come from `scripts/measure.sh` against the sandbox org, with webhooks reaching a laptop through a Cloudflare quick tunnel. Time to detect is collector receipt of the webhook to Slack accepting the alert. Most of it is waiting for the runner, which runs every 15 seconds. These are scripted attacks in a quiet sandbox, not results from real traffic.
@@ -148,9 +158,9 @@ runbooks/MIM-NNN.md
 | `cmd/collector` | Webhook receiver (wiring only; logic in `internal/collector`) |
 | `cmd/runner` | Scheduled rule runner and Slack notifier loop |
 | `cmd/ruletest` | Review gates and fixture runner used by CI |
-| `internal/` | normalize (webhook to events), workflow (YAML parsing), rules, alerts, notify, store |
+| `internal/` | normalize (webhook to events), workflow (YAML parsing), rules, alerts, notify, respond (playbooks), store |
 | `db/` | `schema.sql` and the read-only role for Grafana |
-| `rules/`, `runbooks/`, `config/` | Detection rules, their runbooks, trusted action owners |
+| `rules/`, `runbooks/`, `playbooks/`, `config/` | Detection rules, their runbooks and playbooks, trusted action owners |
 | `attacks/` | Attack scripts S1 to S4 and their workflow files |
 | `scripts/` | Sandbox setup and measurement |
 | `grafana/` | Provisioned datasource and dashboard |

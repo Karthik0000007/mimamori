@@ -1,0 +1,8 @@
+# Playbook for MIM-003. Steps run in order. approval: none runs automatically;
+# approval: required waits for an Approve click in Slack.
+rule_id: MIM-003
+steps:
+  - action: open_issue
+    approval: none
+  - action: restore_protection
+    approval: required

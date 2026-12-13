@@ -8,6 +8,8 @@
 //	SLACK_WEBHOOK_URL      Slack incoming webhook; if unset, alerts are only logged
 //	MIMAMORI_RUNBOOK_BASE  prefix for runbook links
 //	                       (default https://github.com/Karthik0000007/mimamori/blob/main/)
+//	MIMAMORI_RESPONSE_TOKEN  GitHub token for playbook actions; if unset, no playbooks run
+//	MIMAMORI_SANDBOX_ORG   required with the response token: actions never leave this org
 package main
 
 import (
@@ -18,9 +20,11 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/Karthik0000007/mimamori/internal/notify"
+	"github.com/Karthik0000007/mimamori/internal/respond"
 	"github.com/Karthik0000007/mimamori/internal/rules"
 	"github.com/Karthik0000007/mimamori/internal/store"
 )
@@ -28,17 +32,18 @@ import (
 func main() {
 	rulesDir := flag.String("rules", "rules", "directory containing rule directories")
 	config := flag.String("trusted-owners", "config/trusted_action_owners.txt", "trusted action owners for MIM-001")
+	playbooks := flag.String("playbooks", "playbooks", "directory containing playbooks/MIM-NNN.yaml")
 	once := flag.Bool("once", false, "run one cycle and exit")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	if err := run(log, *rulesDir, *config, *once); err != nil {
+	if err := run(log, *rulesDir, *config, *playbooks, *once); err != nil {
 		log.Error("runner stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, rulesDir, config string, once bool) error {
+func run(log *slog.Logger, rulesDir, config, playbookDir string, once bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
@@ -95,6 +100,9 @@ func run(log *slog.Logger, rulesDir, config string, once bool) error {
 	}
 
 	r := &Runner{Store: st, Rules: all, Notifier: n, RunbookBase: base, Log: log, Now: time.Now}
+	if r.Respond, err = responseEngine(log, st, all, base, playbookDir); err != nil {
+		return err
+	}
 	log.Info("runner started", "rules", len(all), "interval", interval.String(), "db", st.Dialect.String())
 	if once {
 		res, err := r.Cycle(ctx)
@@ -102,4 +110,34 @@ func run(log *slog.Logger, rulesDir, config string, once bool) error {
 		return err
 	}
 	return r.Run(ctx, interval)
+}
+
+// responseEngine returns the playbook engine, or nil (with a warning) when no
+// response token is configured.
+func responseEngine(log *slog.Logger, st *store.Store, all []*rules.Rule, base, dir string) (*respond.Engine, error) {
+	token := os.Getenv("MIMAMORI_RESPONSE_TOKEN")
+	if token == "" {
+		log.Warn("MIMAMORI_RESPONSE_TOKEN not set: playbooks are off")
+		return nil, nil
+	}
+	org := os.Getenv("MIMAMORI_SANDBOX_ORG")
+	if org == "" {
+		return nil, errors.New("MIMAMORI_SANDBOX_ORG must be set when MIMAMORI_RESPONSE_TOKEN is")
+	}
+	pbs, err := respond.LoadPlaybooks(dir)
+	if err != nil {
+		return nil, err
+	}
+	info := map[string]respond.RuleInfo{}
+	for _, r := range all {
+		if pbs[r.ID] == nil {
+			return nil, fmt.Errorf("rule %s has no playbook in %s", r.ID, dir)
+		}
+		info[r.ID] = respond.RuleInfo{Title: r.Title, RunbookURL: strings.TrimSuffix(base, "/") + "/" + r.Runbook}
+	}
+	log.Info("response engine on", "playbooks", len(pbs), "sandbox_org", org)
+	return &respond.Engine{
+		Store: st, Playbooks: pbs, Rules: info, GitHub: respond.NewClient(token),
+		SandboxOrg: org, Log: log, Now: time.Now,
+	}, nil
 }

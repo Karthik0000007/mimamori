@@ -5,12 +5,15 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Karthik0000007/mimamori/internal/notify"
+	"github.com/Karthik0000007/mimamori/internal/respond"
 	"github.com/Karthik0000007/mimamori/internal/rules"
 	"github.com/Karthik0000007/mimamori/internal/store"
 )
@@ -221,5 +224,60 @@ func TestCycleOnPostgres(t *testing.T) {
 	}
 	if len(fn.sent) != 1 {
 		t.Errorf("want 1 notification on postgres, got %d", len(fn.sent))
+	}
+}
+
+// TestPlaybookStartsOnlyAfterNotify checks the order: an alert that has not
+// reached Slack yet gets no playbook; once it is sent, the safe step runs and
+// the required step waits.
+func TestPlaybookStartsOnlyAfterNotify(t *testing.T) {
+	ctx := context.Background()
+	s := memStore(t)
+	r, fn, c := setup(t, s)
+
+	var calls []string
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		calls = append(calls, req.Method+" "+req.URL.Path)
+		w.WriteHeader(http.StatusCreated)
+		w.Write([]byte(`{"html_url":"https://github.com/mimamori-sandbox/web/issues/1"}`))
+	}))
+	defer gh.Close()
+	pbs, err := respond.LoadPlaybooks(filepath.Join("..", "..", "playbooks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := respond.NewClient("t")
+	client.BaseURL = gh.URL
+	r.Respond = &respond.Engine{
+		Store: s, Playbooks: pbs, Rules: map[string]respond.RuleInfo{}, GitHub: client,
+		SandboxOrg: "mimamori-sandbox", Log: r.Log, Now: c.now,
+	}
+	insert(t, s, store.Event{
+		EventID: "bp", TS: "2026-12-14T09:01:00Z", IngestedAt: "2026-12-14T09:01:00Z", Source: "github",
+		EventType: "github.branch_protection_rule", Action: "edited", Repo: "mimamori-sandbox/web", Ref: "main",
+		ChangedField: "required_approving_review_count", OldValue: "1", NewValue: "0",
+	})
+
+	fn.fail = true // Slack is down
+	if _, err := r.Cycle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("GitHub was called before the alert was sent: %v", calls)
+	}
+
+	fn.fail = false
+	c.t = c.t.Add(15 * time.Second)
+	res, err := r.Cycle(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ActionsRun != 1 || len(calls) != 1 || calls[0] != "POST /repos/mimamori-sandbox/web/issues" {
+		t.Errorf("actions run %d, calls %v; want one issue", res.ActionsRun, calls)
+	}
+	var pending int
+	s.DB.QueryRow("SELECT COUNT(*) FROM actions WHERE action = 'restore_protection' AND status = 'pending'").Scan(&pending)
+	if pending != 1 {
+		t.Errorf("restore_protection pending rows = %d, want 1", pending)
 	}
 }
