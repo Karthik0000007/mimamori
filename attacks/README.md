@@ -1,15 +1,16 @@
 # Attack scripts
 
-Each script performs one attack scenario in the sandbox org, so a rule only counts as working when a real GitHub event makes it fire, not just a fixture. **You run these scripts yourself.** They change real settings in your sandbox org.
+Each script performs one attack scenario in the sandbox org (S7: in the local kind cluster), so a rule only counts as working when a real GitHub event makes it fire, not just a fixture. **You run these scripts yourself.** They change real settings in your sandbox org.
 
 | Script | Scenario | Real-world parallel | Expected alert | Status |
 | --- | --- | --- | --- | --- |
-| `s1_unpinned_action.sh` | A workflow uses a third-party action by tag | tj-actions/changed-files (2025) | MIM-001 | Run live, 10 of 10 detected (2026-12-12) |
-| `s2_secret_exfil.sh` | A workflow step sends a secret with curl | Codecov (2021) | MIM-002 | Run live, 10 of 10 detected (2026-12-12) |
-| `s3_pr_target_checkout.sh` | A `pull_request_target` workflow checks out PR code | Poisoned pipeline execution | MIM-004 | Run live, 10 of 10 detected (2026-12-12) |
-| `s4_weaken_branch_protection.sh` | Required reviews on the default branch drop to 0 | Review bypass | MIM-003 | Run live, 10 of 10 detected (2026-12-12) |
-| `s5_deploy_key.sh` | A deploy key with write access is added | Persistence after a token leak | MIM-005 | Not run live yet |
-| `s6_postinstall.sh` | package.json gains a `postinstall` script | Shai-Hulud npm worm (2025) | MIM-006 | Not run live yet |
+| `s1_unpinned_action.sh` | A workflow uses a third-party action by tag | tj-actions/changed-files (2025) | MIM-001 | Run live, 10 of 10 detected (2026-12-13) |
+| `s2_secret_exfil.sh` | A workflow step sends a secret with curl | Codecov (2021) | MIM-002 | Run live, 10 of 10 detected (2026-12-13) |
+| `s3_pr_target_checkout.sh` | A `pull_request_target` workflow checks out PR code | Poisoned pipeline execution | MIM-004 | Run live, 10 of 10 detected (2026-12-13) |
+| `s4_weaken_branch_protection.sh` | Required reviews on the default branch drop to 0 | Review bypass | MIM-003 | Run live, 10 of 10 detected (2026-12-13) |
+| `s5_deploy_key.sh` | A deploy key with write access is added | Persistence after a token leak | MIM-005 | Run live, 10 of 10 detected (2026-12-13) |
+| `s6_postinstall.sh` | package.json gains a `postinstall` script | Shai-Hulud npm worm (2025) | MIM-006 | Run live, 10 of 10 detected (2026-12-13) |
+| `s7_exec_prod.sh` | An interactive shell is opened in a production pod with `kubectl exec` | Hands-on-keyboard access after a stolen kubeconfig | MIM-007 | Run live, 5 of 10 in the full run, then 10 of 10 twice (2026-12-13; see the main README) |
 
 ## Safety
 
@@ -18,6 +19,7 @@ Each script performs one attack scenario in the sandbox org, so a rule only coun
   - the repo is in that org
   - GitHub answers with the same repo name (not a renamed or moved repo)
   - the repo carries the `mimamori-sandbox` topic, which `scripts/setup-sandbox.sh` adds
+- **Local cluster only (S7).** `s7_exec_prod.sh` refuses to run unless the kind cluster `mimamori` exists and its context points at `127.0.0.1`. It only prints the terminal name, so there is nothing to clean up.
 - **Always cleaned up.** An `EXIT` trap deletes the attack branch (S1 to S3, S6), restores branch protection, or deletes the deploy key, even when a step fails or you press Ctrl+C.
 - **Nothing runs.** S1 and S2 workflows trigger only on `workflow_dispatch`. S3 must keep `pull_request_target`, because that is what MIM-004 looks for, so its job has `if: false`. All of them have `permissions: {}`. The S6 package is never installed, and the `setup.js` its script names does not exist.
 - **No real secret.** `CANARY_TOKEN` in S2 is never created, so it is empty, and `example.invalid` never resolves. The S5 key pair is made fresh in a temporary directory, never used, and deleted with it.
@@ -54,6 +56,7 @@ attacks/s3_pr_target_checkout.sh web
 attacks/s4_weaken_branch_protection.sh web
 attacks/s5_deploy_key.sh web
 attacks/s6_postinstall.sh web
+attacks/s7_exec_prod.sh          # needs the kind cluster from scripts/k8s-up.sh
 ```
 
 Each script prints what it did and which alert to expect, waits 30 seconds, then cleans up. To measure detection rate and time to detect over many runs, use `scripts/measure.sh`.

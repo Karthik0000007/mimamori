@@ -1,0 +1,8 @@
+{
+  "expect": "alert",
+  "description": "kubectl exec -it into the prod nginx pod starts sh with a terminal",
+  "events": [
+    {"source": "falco", "event_type": "falco.terminal_shell_in_container", "action": "notice",
+     "namespace": "prod", "target": "web-7d4b9c6f5-x2kqp", "actor": "root", "step_run": "sh"}
+  ]
+}

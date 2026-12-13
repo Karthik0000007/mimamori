@@ -1,0 +1,13 @@
+id: MIM-007
+title: Interactive shell in a production pod
+description: >
+  Falco saw a shell with a terminal start inside a container in the prod
+  namespace, for example through kubectl exec -it. Production pods should not
+  need hands-on access; a shell there is how an attacker with cluster access
+  reads secrets from the pod's environment and service account.
+severity: high
+owner: "@Karthik0000007"
+attack: T1609
+runbook: runbooks/MIM-007.md
+false_positives:
+  - An engineer debugging an incident with kubectl exec, with or without a ticket.

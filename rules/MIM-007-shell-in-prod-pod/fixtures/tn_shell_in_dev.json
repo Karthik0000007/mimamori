@@ -1,0 +1,8 @@
+{
+  "expect": "no_alert",
+  "description": "The same shell in the dev namespace",
+  "events": [
+    {"source": "falco", "event_type": "falco.terminal_shell_in_container", "action": "notice",
+     "namespace": "dev", "target": "web-5f6c8d7b9-abcde", "actor": "root", "step_run": "sh"}
+  ]
+}
