@@ -1,0 +1,14 @@
+# A one-node local Kubernetes cluster for Mimamori scenario S7.
+# Created by scripts/k8s-up.sh; delete it with: kind delete cluster --name mimamori
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: mimamori
+nodes:
+  - role: control-plane
+kubeadmConfigPatches:
+  # Docker Desktop on some Windows machines still runs its VM with cgroup v1.
+  # Recent kubelets refuse to start there unless this is set to false. It
+  # has no effect on hosts that use cgroup v2.
+  - |
+    kind: KubeletConfiguration
+    failCgroupV1: false

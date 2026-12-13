@@ -10,6 +10,7 @@
 //	MIMAMORI_ADDR            listen address (default 127.0.0.1:8080; expose it through a tunnel)
 //	SLACK_SIGNING_SECRET     turns on POST /slack/interactions (approval clicks)
 //	SLACK_APPROVERS          required with it: comma-separated Slack user IDs allowed to decide
+//	MIMAMORI_FALCO_TOKEN     turns on POST /webhook/falco (falcosidekick sends it as a Bearer token)
 package main
 
 import (
@@ -74,6 +75,14 @@ func run(log *slog.Logger) error {
 	}))
 	if err := slackRoute(mux, st, log); err != nil {
 		return err
+	}
+	// Falco alerts from a local Kubernetes cluster, through falcosidekick.
+	if t := os.Getenv("MIMAMORI_FALCO_TOKEN"); t != "" {
+		if len(t) < 32 {
+			return errors.New("MIMAMORI_FALCO_TOKEN must be at least 32 characters (openssl rand -hex 32)")
+		}
+		mux.Handle("/webhook/falco", collector.NewFalco(&collector.FalcoHandler{Token: []byte(t), Sink: st, Log: log}))
+		log.Info("falco route on", "path", "/webhook/falco")
 	}
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 

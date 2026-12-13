@@ -116,7 +116,31 @@ ollama serve             # if Ollama is not already running in the background
 
 The runner finds Ollama at `http://127.0.0.1:11434` and uses `qwen2.5:7b` unless `OLLAMA_URL` or `OLLAMA_MODEL` say otherwise. Each new alert gets a short summary in its thread, usually within a minute on a laptop CPU. If Ollama is not running, the thread says "Triage unavailable" and alerting carries on. Set `MIMAMORI_TRIAGE=off` to turn triage off.
 
-## 11. Protect main on the Mimamori repo itself
+## 11. Falco on a local Kubernetes cluster
+
+This adds runtime events from Kubernetes next to the GitHub events. It needs Docker Desktop, kind, kubectl and Helm. On Windows:
+
+```powershell
+winget install --id Kubernetes.kind --exact
+winget install --id Helm.Helm --exact
+```
+
+kubectl comes with Docker Desktop. Open a new terminal afterwards, so the new commands are on your PATH.
+
+1. Put a random token in `.env` as `MIMAMORI_FALCO_TOKEN` (`openssl rand -hex 32`), and restart the collector. Its log shows `falco route on`.
+2. Create the cluster and install Falco (about 5 minutes the first time):
+
+   ```sh
+   set -a; source .env; set +a
+   scripts/k8s-up.sh
+   ```
+
+   It creates the kind cluster `mimamori` with one nginx pod in each of the namespaces `prod` and `dev`, and installs Falco (modern eBPF probe) with falcosidekick. falcosidekick posts each Falco alert to `http://host.docker.internal:8080/webhook/falco`, which is the collector on your machine as seen from Docker Desktop.
+3. Check it: `kubectl --context kind-mimamori -n prod exec -it deploy/web -- sh -c tty` opens a shell in the prod pod, and the collector log shows `falco event stored`.
+
+falcosidekick reaches the collector directly, not through the tunnel. The tunnel still exposes `/webhook/falco` to the internet, which is why it needs the token. To remove everything: `kind delete cluster --name mimamori`.
+
+## 12. Protect main on the Mimamori repo itself
 
 After the first push, require a pull request and a green `check` job (the job in `.github/workflows/ci.yml`) before anything merges to `main`:
 
