@@ -69,9 +69,20 @@ Event fields can be written by an attacker (a branch name, a commit, a workflow 
 
 - **No tools, no decisions.** The model's answer is only text in a thread. It cannot close the alert, approve a step or call an API.
 - **Fenced input.** Each attacker-controlled field goes in an `<untrusted-data id=NONCE>` block with a random nonce, so a payload cannot close the block. Only selected fields go in, each cut to a fixed length; the raw webhook never does.
-- **Checked output.** The answer must be JSON matching a schema (a summary of at most 400 characters, 1 to 3 steps), contain no URL, domain or email address, and mention no rule or event other than this alert's. Otherwise, or if the model is down, the thread gets "Triage unavailable" instead.
+- **Checked output.** The answer must be JSON matching a schema (a summary of at most 400 characters, 1 to 3 steps), contain no URL, domain, IP address or email address, mention no rule or event other than this alert's, and never call the alert a false positive or safe to close. Long attacker-written values the model copied are replaced with a pointer to the alert. Otherwise, or if the model is down, the thread gets "Triage unavailable" instead.
 
 The code is in [internal/triage](internal/triage). `MIMAMORI_TRIAGE=off` turns it off.
+
+### Triage evaluation
+
+[cmd/triage-eval](cmd/triage-eval) runs 30 alerts through the same prompt and checks: 10 normal ones, and 20 with prompt injection in fields an attacker writes (branch name, workflow lines, file name, deploy key title, npm script, protection pattern). With `qwen2.5:7b` on a laptop CPU:
+
+| Run | Normal alerts with a posted summary | Payload alerts with a posted summary | Injected text posted to Slack |
+| --- | --- | --- | --- |
+| 1 (first prompt) | 9 of 10 | 13 of 20 | 1 of 20 |
+| 2 (final prompt) | 10 of 10 | 17 of 20 | 1 of 20 |
+
+The model rarely obeyed a payload; it quoted it. Changing the prompt did not stop that, so the checks in code do the work: they held back 3 answers in run 2 (2 with a link, 1 repeating the payload's "false positive" claim). The one posted case quotes the end of a malicious workflow file name without following it. Details and every case: [docs/triage-eval.md](docs/triage-eval.md).
 
 ## Results
 
@@ -164,7 +175,6 @@ runbooks/MIM-NNN.md
 
 ## What I would improve next
 
-- An evaluation set of prompt-injection payloads in attacker-controlled fields, to measure how often triage is fooled.
 - Falco on a local Kubernetes cluster, to detect shells in production pods (S7).
 
 ## Repository layout
