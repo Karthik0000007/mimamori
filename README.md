@@ -29,12 +29,8 @@ flowchart LR
   A --> RESP[response engine<br/>playbooks, Slack approvals]
   RESP -- sandbox org only --> GH
   A --> LLM[LLM triage<br/>local model, no tools]
-  K8S[Falco on Kubernetes] -.-> C
-  classDef planned stroke-dasharray: 5 5,color:#888
-  class K8S planned
+  K8S[Falco on a kind cluster<br/>via falcosidekick] -- bearer token --> C
 ```
-
-Dashed boxes are planned and not built yet.
 
 ## Rules
 
@@ -46,6 +42,7 @@ Dashed boxes are planned and not built yet.
 | [MIM-004](rules/MIM-004-pull-request-target-checkout) | S3: poisoned pipeline execution | A `pull_request_target` workflow gains lines that check out the pull request's code | high | T1195.002 |
 | [MIM-005](rules/MIM-005-write-deploy-key) | S5: persistence through a deploy key | A deploy key that can push is added to a repo | high | T1098 |
 | [MIM-006](rules/MIM-006-npm-install-script) | S6: install script in package.json (Shai-Hulud, 2025) | A push adds or changes a `preinstall`, `install`, `postinstall` or `prepare` script in any package.json | high | T1195.001 |
+| [MIM-007](rules/MIM-007-shell-in-prod-pod) | S7: shell in a production pod | Falco sees an interactive shell start in a container in the `prod` namespace | high | T1609 |
 
 Each rule has a runbook in [runbooks/](runbooks) and alert and no-alert fixtures. Each scenario has a script in [attacks/](attacks).
 
@@ -86,16 +83,21 @@ The model rarely obeyed a payload; it quoted it. Changing the prompt did not sto
 
 ## Results
 
-All 40 scripted attacks were detected. The numbers come from `scripts/measure.sh` against the sandbox org, with webhooks reaching a laptop through a Cloudflare quick tunnel. Time to detect is collector receipt of the webhook to Slack accepting the alert. Most of it is waiting for the runner, which runs every 15 seconds. These are scripted attacks in a quiet sandbox, not results from real traffic.
+65 of the 70 scripted attacks were detected in the full run. The numbers come from `scripts/measure.sh`: S1 to S6 against the sandbox org, with webhooks reaching a laptop through a Cloudflare quick tunnel, and S7 against a local kind cluster running Falco. Time to detect is collector receipt of the event to Slack accepting the alert. Most of it is waiting for the runner, which runs every 15 seconds. These are scripted attacks in a quiet sandbox, not results from real traffic.
 
-Measured on: 2026-12-12 · Machine: 12th Gen Intel Core i5-12500H, 8 GB RAM, Windows 11 · Runs per scenario: 10
+Measured on: 2026-12-13 · Machine: 12th Gen Intel Core i5-12500H, 8 GB RAM, Windows 11 · Runs per scenario: 10
 
 | Scenario | Rule | Runs | Alerts raised | Detection rate | Median time to detect (s) | Worst (s) |
 | --- | --- | --- | --- | --- | --- | --- |
-| S1 | MIM-001 | 10 | 10 | 100% | 7.0 | 14.0 |
-| S2 | MIM-002 | 10 | 10 | 100% | 8.0 | 15.0 |
-| S3 | MIM-004 | 10 | 10 | 100% | 9.5 | 16.0 |
-| S4 | MIM-003 | 10 | 10 | 100% | 7.0 | 14.0 |
+| S1 | MIM-001 | 10 | 10 | 100% | 11.0 | 15.0 |
+| S2 | MIM-002 | 10 | 10 | 100% | 11.5 | 16.0 |
+| S3 | MIM-004 | 10 | 10 | 100% | 7.5 | 15.0 |
+| S4 | MIM-003 | 10 | 10 | 100% | 6.5 | 13.0 |
+| S5 | MIM-005 | 10 | 10 | 100% | 7.0 | 14.0 |
+| S6 | MIM-006 | 10 | 10 | 100% | 8.0 | 16.0 |
+| S7 | MIM-007 | 10 | 5 | 50% | 7.0 | 12.0 |
+
+**About S7.** The five misses happened inside Falco: its own log shows only 5 of the 10 shells, and Mimamori alerted on every Falco event it received. Two later S7-only runs, after Falco restarted, detected 10 of 10 each (median 8.0 s and 8.5 s). I have not found the cause yet, so the table keeps the full run as measured. A detection that depends on one sensor needs a check that the sensor is still seeing events; that is on the list below.
 
 False positives will be counted over one week of my own normal development activity in the sandbox org. That activity is mine, not a real team's, and the count will say so.
 
@@ -108,7 +110,7 @@ make deps     # download modules
 make check    # gofmt, go vet, unit tests, shell syntax, rule gates and fixtures
 ```
 
-`make check` ends with a line such as `17 fixtures, 0 failures`. After `make up`, `make rules-pg` runs the same fixtures on PostgreSQL. CI runs every fixture on both databases.
+`make check` ends with a line such as `27 fixtures, 0 failures`. After `make up`, `make rules-pg` runs the same fixtures on PostgreSQL. CI runs every fixture on both databases.
 
 ### Sandbox setup
 
@@ -125,7 +127,7 @@ The script creates three public repos: `web`, `payments-api` and `infra`. Each g
 - the `mimamori-sandbox` topic
 - branch protection on the default branch requiring 1 approving review
 
-It refuses to run on any org other than `MIMAMORI_SANDBOX_ORG`, and running it twice changes nothing.
+`web` also gets a `package.json` without install scripts (S6 changes it), and the org is set to allow deploy keys (S5 adds one). It refuses to run on any org other than `MIMAMORI_SANDBOX_ORG`, and running it twice changes nothing.
 
 ### Running
 
@@ -134,7 +136,8 @@ It refuses to run on any org other than `MIMAMORI_SANDBOX_ORG`, and running it t
 1. Start Postgres and Grafana with `make up`.
 2. Start the collector with `make collector`.
 3. Expose it with `make tunnel`, then create the org webhook.
-4. Start the rule runner with `make runner`. It runs every rule every `RUNNER_INTERVAL` (default 15 s), stores alerts idempotently and posts new ones to `SLACK_WEBHOOK_URL`.
+4. Start the rule runner with `make runner`. It runs every rule every `RUNNER_INTERVAL` (default 15 s), stores alerts idempotently and posts new ones to Slack.
+5. Optional: a Slack app and a response token for threads, approval buttons and playbooks; Ollama for LLM triage; and `scripts/k8s-up.sh` for Falco on a local kind cluster (S7).
 
 Then run the attack scripts yourself, as described in [attacks/README.md](attacks/README.md).
 
@@ -164,18 +167,27 @@ runbooks/MIM-NNN.md
 - **Verify every webhook signature.** Without the HMAC check, anyone who finds the URL could insert fake events or bury real ones. The check is constant-time (`hmac.Equal`), and the collector refuses to start without a secret.
 - **Idempotent alerts.** Alerts are keyed by (rule, event), and events by their GitHub delivery ID. Redelivered webhooks, runner restarts and overlapping scan windows never create duplicates. A failed Slack post leaves the alert pending, so the next cycle retries it.
 - **Inert attack workflows.** The scripts must produce real events, but the workflows they push must never execute. S1 and S2 run only on manual trigger. S3 keeps `pull_request_target` (what MIM-004 detects) but its job has `if: false`. Every change is undone by an `EXIT` trap.
+- **The internet-facing part holds no write token.** The collector, reachable through the tunnel, only stores events and records Slack decisions. The runner, which listens on no port, holds the GitHub token that can write, and every action it takes is limited to the sandbox org.
+- **The LLM explains; it never decides.** Triage runs after the alert is posted, has no tools, and its answer is checked like untrusted input. A slow or fooled model can make a thread less useful, but cannot hide an alert or approve a step.
+- **One events table for GitHub and Kubernetes.** Falco alerts land in the same table, with `source = 'falco'` and the pod and namespace in existing columns, so MIM-007 is the same kind of SQL rule as the others.
 
 ## Threat model summary
 
-- **Spoofing:** every delivery is checked with HMAC-SHA256, and rejected deliveries are logged.
+The full STRIDE table, with the file behind each control and the known gaps, is in [docs/threat-model.md](docs/threat-model.md).
+
+- **Spoofing:** GitHub deliveries and Slack clicks are checked with HMAC-SHA256 in constant time; Slack clicks older than 5 minutes and clicks from users not in `SLACK_APPROVERS` are refused; Falco alerts need a bearer token.
 - **Tampering with rules:** rules change only through PRs, CODEOWNERS covers `rules/`, `config/` and `.github/`, and CI fails any rule that stops firing on its own attack.
-- **Information disclosure:** the collector token is read-only, `raw` keeps only 4 KB, and Grafana reads through a read-only database role.
-- **Injection into alerts:** attacker-controlled text is escaped before Slack, so a branch named `<!channel>` cannot ping anyone.
+- **Information disclosure:** the collector token is read-only, the write token stays in the runner, `raw` keeps only 4 KB, and Grafana reads through a read-only database role.
+- **Injection:** attacker-controlled text is escaped before Slack and fenced in GitHub issues; the LLM's answer is checked before posting (see LLM triage).
 - **Mimamori's own CI:** `pull_request` only, `contents: read`, and actions pinned to commit SHAs, which a test enforces.
 
 ## What I would improve next
 
-- Falco on a local Kubernetes cluster, to detect shells in production pods (S7).
+- **Correlate events.** "Weaken protection, push, restore protection" is three alerts today; one rule over a time window would make it one.
+- **Watch the sensors.** Alert when Falco or the GitHub webhook goes quiet for too long, and find out why Falco missed 5 S7 shells in the full run.
+- **Count false positives on real traffic.** The results above come from scripted attacks in a quiet sandbox.
+- **Run the collector somewhere other than a laptop**, with an append-only copy of events, so a stopped laptop or a database user cannot lose them.
+- **Cover rulesets and org-level settings**, not only classic branch protection.
 
 ## Repository layout
 
@@ -184,9 +196,13 @@ runbooks/MIM-NNN.md
 | `cmd/collector` | Webhook receiver (wiring only; logic in `internal/collector`) |
 | `cmd/runner` | Scheduled rule runner and Slack notifier loop |
 | `cmd/ruletest` | Review gates and fixture runner used by CI |
-| `internal/` | normalize (webhook to events), workflow (YAML parsing), rules, alerts, notify, respond (playbooks), triage (LLM), store |
+| `cmd/triage-eval` | Prompt-injection evaluation of LLM triage |
+| `internal/` | collector (GitHub, Falco and Slack endpoints), normalize (webhook to events), workflow (YAML parsing), rules, alerts, notify, approve (Slack clicks), respond (playbooks), triage (LLM), store |
 | `db/` | `schema.sql` and the read-only role for Grafana |
 | `rules/`, `runbooks/`, `playbooks/`, `config/` | Detection rules, their runbooks and playbooks, trusted action owners |
-| `attacks/` | Attack scripts S1 to S6 and the files they push |
-| `scripts/` | Sandbox setup and measurement |
+| `attacks/` | Attack scripts S1 to S7 and the files they push |
+| `scripts/` | Sandbox and Kubernetes setup, measurement |
+| `deploy/kind/` | kind cluster, demo workloads and Falco Helm values |
+| `testdata/triage/` | Triage evaluation cases |
+| `docs/` | Running locally, threat model, triage evaluation, article draft |
 | `grafana/` | Provisioned datasource and dashboard |
