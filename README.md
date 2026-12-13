@@ -28,10 +28,10 @@ flowchart LR
   CI[CI: make check] -. fixtures on SQLite and Postgres .-> R
   A --> RESP[response engine<br/>playbooks, Slack approvals]
   RESP -- sandbox org only --> GH
-  A -.-> LLM[LLM triage<br/>local model, no tools]
+  A --> LLM[LLM triage<br/>local model, no tools]
   K8S[Falco on Kubernetes] -.-> C
   classDef planned stroke-dasharray: 5 5,color:#888
-  class LLM,K8S planned
+  class K8S planned
 ```
 
 Dashed boxes are planned and not built yet.
@@ -60,6 +60,18 @@ Each rule has a playbook in `playbooks/MIM-NNN.yaml`: ordered steps, each with `
 A click goes to `POST /slack/interactions` on the collector. It checks Slack's HMAC-SHA256 signature in constant time, rejects requests older than 5 minutes (so a captured click cannot be replayed), accepts only user IDs in `SLACK_APPROVERS`, and records the decision with `... WHERE status = 'pending'`, so the first decision wins and a second click changes nothing. The collector holds no GitHub token: the runner runs approved steps on its next cycle and replaces the buttons with the result. `restore_protection` puts the review count back to its value before the event; anything it cannot restore exactly is marked failed for a person to fix.
 
 The response token (`MIMAMORI_RESPONSE_TOKEN`) can write, so only the runner holds it. Every action checks that the repo is in `MIMAMORI_SANDBOX_ORG` and records `refused` otherwise. Event text goes into the issue inside a code block, so it cannot add links or @mentions. Turning response on does not touch old alerts: playbooks start only for alerts raised after the first run with a token.
+
+## LLM triage
+
+With a Slack bot, the runner asks a local model (Ollama, `qwen2.5:7b` by default) for a two-sentence summary and up to three next steps for each alert, and posts them in the alert's thread. It runs in its own goroutine, so a slow model never delays detection, and the alert is already posted before triage starts.
+
+Event fields can be written by an attacker (a branch name, a commit, a workflow line), so the design assumes the model will sometimes follow instructions hidden in them, and limits what that can do:
+
+- **No tools, no decisions.** The model's answer is only text in a thread. It cannot close the alert, approve a step or call an API.
+- **Fenced input.** Each attacker-controlled field goes in an `<untrusted-data id=NONCE>` block with a random nonce, so a payload cannot close the block. Only selected fields go in, each cut to a fixed length; the raw webhook never does.
+- **Checked output.** The answer must be JSON matching a schema (a summary of at most 400 characters, 1 to 3 steps), contain no URL, domain or email address, and mention no rule or event other than this alert's. Otherwise, or if the model is down, the thread gets "Triage unavailable" instead.
+
+The code is in [internal/triage](internal/triage). `MIMAMORI_TRIAGE=off` turns it off.
 
 ## Results
 
@@ -152,9 +164,8 @@ runbooks/MIM-NNN.md
 
 ## What I would improve next
 
-- A response engine with playbooks. Safe steps (open an issue) run automatically, and destructive ones (restore protection, disable a workflow) wait for an Approve button in Slack.
-- LLM triage with a local model that has no tools, plus an evaluation set of prompt-injection payloads in attacker-controlled fields.
-- More sources and rules: write-access deploy keys (S5), `postinstall` scripts added to package.json (S6), and Falco on a local Kubernetes cluster for shells in production pods (S7).
+- An evaluation set of prompt-injection payloads in attacker-controlled fields, to measure how often triage is fooled.
+- Falco on a local Kubernetes cluster, to detect shells in production pods (S7).
 
 ## Repository layout
 
@@ -163,7 +174,7 @@ runbooks/MIM-NNN.md
 | `cmd/collector` | Webhook receiver (wiring only; logic in `internal/collector`) |
 | `cmd/runner` | Scheduled rule runner and Slack notifier loop |
 | `cmd/ruletest` | Review gates and fixture runner used by CI |
-| `internal/` | normalize (webhook to events), workflow (YAML parsing), rules, alerts, notify, respond (playbooks), store |
+| `internal/` | normalize (webhook to events), workflow (YAML parsing), rules, alerts, notify, respond (playbooks), triage (LLM), store |
 | `db/` | `schema.sql` and the read-only role for Grafana |
 | `rules/`, `runbooks/`, `playbooks/`, `config/` | Detection rules, their runbooks and playbooks, trusted action owners |
 | `attacks/` | Attack scripts S1 to S6 and the files they push |

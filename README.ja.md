@@ -30,10 +30,10 @@ flowchart LR
   CI[CI: make check] -. SQLite と Postgres でテスト .-> R
   A --> RESP[対応エンジン<br/>プレイブック、Slack で承認]
   RESP -- サンドボックスだけ --> GH
-  A -.-> LLM[LLM トリアージ<br/>ローカルモデル]
+  A --> LLM[LLM トリアージ<br/>ローカルモデル]
   K8S[Kubernetes の Falco] -.-> C
   classDef planned stroke-dasharray: 5 5,color:#888
-  class LLM,K8S planned
+  class K8S planned
 ```
 
 点線の部分は、これから作る予定です。まだありません。
@@ -62,6 +62,18 @@ flowchart LR
 クリックは、コレクターの `POST /slack/interactions` に届きます。コレクターは、Slack の HMAC-SHA256 署名を一定時間で比べます。5 分より古いリクエストは拒否します。だから、盗んだクリックを後で使えません。`SLACK_APPROVERS` のユーザー ID だけを受け付けます。決定は `... WHERE status = 'pending'` で保存します。だから、最初の決定が有効で、2 回目のクリックは何も変えません。コレクターは GitHub のトークンを持ちません。承認された手順は、ランナーが次のサイクルで実行して、ボタンを結果の文に変えます。`restore_protection` は、レビュー数をイベントの前の値に戻します。正確に戻せない場合は failed にして、人が直します。
 
 対応用のトークン（`MIMAMORI_RESPONSE_TOKEN`）は書き込みができます。だから、ランナーだけが持ちます。すべての操作で、リポジトリが `MIMAMORI_SANDBOX_ORG` の中か確認します。外なら `refused` にします。イベントの文字は issue のコードブロックの中に入れます。だから、リンクや @メンションになりません。対応をオンにしても、古いアラートには何もしません。トークンを入れて最初に動いたあとのアラートだけが対象です。
+
+## LLM トリアージ
+
+Slack のボットがあれば、ランナーはローカルのモデル（Ollama、標準は `qwen2.5:7b`）に、アラートごとの 2 文の要約と、3 つまでの次の手順を頼みます。答えはアラートのスレッドに書きます。トリアージは別の goroutine で動きます。だから、モデルが遅くても検知は遅れません。アラートは、トリアージの前にもう Slack に届いています。
+
+イベントの項目（ブランチ名、コミット、ワークフローの行など）は攻撃者が書けます。だから、モデルが中の指示に従うことがある、と考えて設計しました。従っても、できることを小さくします。
+
+- **ツールも決定もない。** モデルの答えは、スレッドの文だけです。アラートを閉じることも、手順を承認することも、API を呼ぶこともできません。
+- **入力を囲む。** 攻撃者が書ける項目は、ランダムな nonce の付いた `<untrusted-data id=NONCE>` ブロックに入れます。だから、ペイロードはブロックを閉じられません。決めた項目だけを、決めた長さまで入れます。webhook の生データは入れません。
+- **出力を確認する。** 答えはスキーマに合う JSON でなければなりません（要約は 400 文字まで、手順は 1〜3 個）。URL、ドメイン、メールアドレスを含んではいけません。このアラート以外のルールやイベントを書いてはいけません。合わないときや、モデルが動いていないときは、「Triage unavailable」と書きます。
+
+コードは [internal/triage](internal/triage) にあります。`MIMAMORI_TRIAGE=off` でオフにできます。
 
 ## 結果
 
@@ -154,9 +166,8 @@ runbooks/MIM-NNN.md
 
 ## 次に改善したいこと
 
-- プレイブックを持つ対応エンジン。安全な操作（issue を作るなど）は自動で行います。危ない操作（保護を戻す、ワークフローを止めるなど）は、Slack の承認ボタンを待ちます。
-- ローカルの LLM によるトリアージ。モデルはツールを使えません。攻撃者が書ける項目にプロンプトインジェクションを入れて、評価します。
-- ソースとルールを増やす。書き込みできるデプロイキー（S5）、package.json の `postinstall`（S6）、ローカルの Kubernetes の Falco で本番 Pod のシェルを検知（S7）。
+- 攻撃者が書ける項目にプロンプトインジェクションを入れた評価セット。トリアージがどのくらいだまされるかを測ります。
+- ローカルの Kubernetes の Falco で、本番 Pod のシェルを検知（S7）。
 
 ## リポジトリの構成
 
@@ -165,7 +176,7 @@ runbooks/MIM-NNN.md
 | `cmd/collector` | webhook の受信（つなぐだけ。処理は `internal/collector`） |
 | `cmd/runner` | ルールの定期実行と Slack 通知 |
 | `cmd/ruletest` | CI で使うルールのチェックとフィクスチャの実行 |
-| `internal/` | normalize（webhook からイベントへ）、workflow（YAML の解析）、rules、alerts、notify、respond（プレイブック）、store |
+| `internal/` | normalize（webhook からイベントへ）、workflow（YAML の解析）、rules、alerts、notify、respond（プレイブック）、triage（LLM）、store |
 | `db/` | `schema.sql` と Grafana 用の読み取り専用ロール |
 | `rules/`、`runbooks/`、`playbooks/`、`config/` | 検知ルール、ランブック、プレイブック、信頼するアクションの所有者 |
 | `attacks/` | 攻撃スクリプト S1〜S6 と、スクリプトがプッシュするファイル |

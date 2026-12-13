@@ -93,3 +93,19 @@ CREATE TABLE IF NOT EXISTS slack_posts (
   closed_at TEXT,
   PRIMARY KEY (rule_id, event_id, step)
 );
+
+-- One row per alert triaged by the local LLM. status is posted (a validated
+-- summary), invalid (the answer failed a check) or unavailable (the model
+-- could not be reached). message is the exact text posted in the alert's
+-- Slack thread; posted_at stays NULL until Slack accepted it.
+CREATE TABLE IF NOT EXISTS triage (
+  rule_id    TEXT NOT NULL,
+  event_id   TEXT NOT NULL,
+  status     TEXT NOT NULL,
+  detail     TEXT NOT NULL DEFAULT '',
+  model      TEXT NOT NULL,
+  message    TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  posted_at  TEXT,
+  PRIMARY KEY (rule_id, event_id)
+);

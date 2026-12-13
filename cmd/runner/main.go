@@ -14,6 +14,9 @@
 //	                       (default https://github.com/Karthik0000007/mimamori/blob/main/)
 //	MIMAMORI_RESPONSE_TOKEN  GitHub token for playbook actions; if unset, no playbooks run
 //	MIMAMORI_SANDBOX_ORG   required with the response token: actions never leave this org
+//	MIMAMORI_TRIAGE        "off" turns LLM triage off; it is on when there is a Slack bot
+//	OLLAMA_URL             local Ollama server (default http://127.0.0.1:11434)
+//	OLLAMA_MODEL           model for triage (default qwen2.5:7b)
 package main
 
 import (
@@ -24,13 +27,16 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Karthik0000007/mimamori/internal/notify"
 	"github.com/Karthik0000007/mimamori/internal/respond"
 	"github.com/Karthik0000007/mimamori/internal/rules"
 	"github.com/Karthik0000007/mimamori/internal/store"
+	"github.com/Karthik0000007/mimamori/internal/triage"
 )
 
 func main() {
@@ -129,7 +135,43 @@ func run(log *slog.Logger, rulesDir, config, playbookDir string, once bool) erro
 		log.Info("cycle", "new_alerts", res.NewAlerts, "notified", res.Notified, "rule_errors", res.RuleErrors)
 		return err
 	}
-	return r.Run(ctx, interval)
+
+	// Triage runs in its own goroutine, so a slow model never delays the
+	// detection cycle. The WaitGroup lets main wait for it on shutdown.
+	var wg sync.WaitGroup
+	if w := triageWorker(log, st, all, bot); w != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w.Run(ctx, 5*time.Second)
+		}()
+	}
+	err = r.Run(ctx, interval)
+	wg.Wait()
+	return err
+}
+
+// triageWorker returns the LLM triage worker, or nil when triage is off or
+// there is no Slack bot to post in alert threads.
+func triageWorker(log *slog.Logger, st *store.Store, all []*rules.Rule, bot *notify.SlackBot) *triage.Worker {
+	if os.Getenv("MIMAMORI_TRIAGE") == "off" {
+		log.Info("LLM triage off (MIMAMORI_TRIAGE=off)")
+		return nil
+	}
+	if bot == nil {
+		log.Warn("LLM triage off: it needs SLACK_BOT_TOKEN to reply in alert threads")
+		return nil
+	}
+	texts := map[string]triage.RuleText{}
+	for _, r := range all {
+		// The runbook is trusted text from this repo; the model uses it to
+		// suggest next steps. A missing file only makes the answer vaguer.
+		rb, _ := os.ReadFile(filepath.Clean(r.Runbook))
+		texts[r.ID] = triage.RuleText{Title: r.Title, Description: r.Description, Severity: r.Severity, Runbook: string(rb)}
+	}
+	m := triage.NewOllama(os.Getenv("OLLAMA_URL"), os.Getenv("OLLAMA_MODEL"))
+	log.Info("LLM triage on", "model", m.Model, "url", m.URL)
+	return &triage.Worker{Store: st, Model: m, Slack: bot, Rules: texts, Log: log, Now: time.Now}
 }
 
 // responseEngine returns the playbook engine, or nil (with a warning) when no
