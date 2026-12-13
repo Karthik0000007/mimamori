@@ -48,6 +48,16 @@ flowchart LR
 
 信頼リストは [config/trusted_action_owners.txt](config/trusted_action_owners.txt) です。ルールごとに、[runbooks/](runbooks) にランブックがあります。シナリオごとに、[attacks/](attacks) にスクリプトがあります。
 
+## 対応（レスポンス）
+
+ルールごとに、`playbooks/MIM-NNN.yaml` にプレイブックがあります。手順が順番に書いてあります。手順には `approval: none`（自動）か `approval: required`（承認が必要）があります。アラートが Slack に届いたあとで、ランナーがプレイブックを始めます。
+
+- `open_issue` は、サンドボックスのリポジトリに issue を作ります。アラートの内容とランブックのリンクを書きます。
+- `comment_pr` は、そのブランチの PR にコメントします。PR がなければ、スキップします。
+- `required` の手順（`restore_protection`、`disable_workflow`）は、`actions` テーブルに `pending` として保存します。実行はしません。
+
+対応用のトークン（`MIMAMORI_RESPONSE_TOKEN`）は書き込みができます。だから、ランナーだけが持ちます。すべての操作で、リポジトリが `MIMAMORI_SANDBOX_ORG` の中か確認します。外なら `refused` にします。イベントの文字は issue のコードブロックの中に入れます。だから、リンクや @メンションになりません。対応をオンにしても、古いアラートには何もしません。トークンを入れて最初に動いたあとのアラートだけが対象です。
+
 ## 結果
 
 40 回の攻撃を、全部検知しました。数字は `scripts/measure.sh` で、サンドボックスの組織に対して測りました。webhook は Cloudflare のトンネルを通って、ノートパソコンに届きます。「検知までの時間」は、コレクターが webhook を受け取ってから、Slack がアラートを受け取るまでの時間です。この時間のほとんどは、ランナーを待つ時間です。ランナーは 15 秒ごとに動きます。これは静かなサンドボックスでの結果です。本物の環境の結果ではありません。
@@ -150,9 +160,9 @@ runbooks/MIM-NNN.md
 | `cmd/collector` | webhook の受信（つなぐだけ。処理は `internal/collector`） |
 | `cmd/runner` | ルールの定期実行と Slack 通知 |
 | `cmd/ruletest` | CI で使うルールのチェックとフィクスチャの実行 |
-| `internal/` | normalize（webhook からイベントへ）、workflow（YAML の解析）、rules、alerts、notify、store |
+| `internal/` | normalize（webhook からイベントへ）、workflow（YAML の解析）、rules、alerts、notify、respond（プレイブック）、store |
 | `db/` | `schema.sql` と Grafana 用の読み取り専用ロール |
-| `rules/`、`runbooks/`、`config/` | 検知ルール、ランブック、信頼するアクションの所有者 |
+| `rules/`、`runbooks/`、`playbooks/`、`config/` | 検知ルール、ランブック、プレイブック、信頼するアクションの所有者 |
 | `attacks/` | 攻撃スクリプト S1〜S4 とワークフローのファイル |
 | `scripts/` | サンドボックスの準備と測定 |
 | `grafana/` | データソースとダッシュボードの設定 |

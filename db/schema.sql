@@ -57,3 +57,24 @@ CREATE TABLE IF NOT EXISTS runner_state (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- One row per playbook step of an alert (the response engine). status is one
+-- of: queued (safe step, runs next cycle), pending (waits for approval),
+-- done, failed, skipped (nothing to do) or refused (repo outside the sandbox).
+-- The primary key means a playbook can never start twice for one alert.
+CREATE TABLE IF NOT EXISTS actions (
+  rule_id    TEXT NOT NULL,
+  event_id   TEXT NOT NULL,
+  step       INTEGER NOT NULL,
+  action     TEXT NOT NULL,
+  approval   TEXT NOT NULL,
+  status     TEXT NOT NULL,
+  detail     TEXT,
+  decided_by TEXT,
+  decided_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (rule_id, event_id, step)
+);
+
+CREATE INDEX IF NOT EXISTS actions_status ON actions (status);

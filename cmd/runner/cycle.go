@@ -10,6 +10,7 @@ import (
 
 	"github.com/Karthik0000007/mimamori/internal/alerts"
 	"github.com/Karthik0000007/mimamori/internal/notify"
+	"github.com/Karthik0000007/mimamori/internal/respond"
 	"github.com/Karthik0000007/mimamori/internal/rules"
 	"github.com/Karthik0000007/mimamori/internal/store"
 )
@@ -30,7 +31,8 @@ type Runner struct {
 	Store       *store.Store
 	Rules       []*rules.Rule
 	Notifier    notify.Notifier
-	RunbookBase string // prefix for runbook links, e.g. https://github.com/o/r/blob/main/
+	RunbookBase string          // prefix for runbook links, e.g. https://github.com/o/r/blob/main/
+	Respond     *respond.Engine // nil when MIMAMORI_RESPONSE_TOKEN is not set
 	Log         *slog.Logger
 	Now         func() time.Time // replaced in tests
 }
@@ -40,6 +42,7 @@ type Result struct {
 	NewAlerts  int
 	Notified   int
 	RuleErrors int
+	ActionsRun int
 }
 
 // Cycle runs every rule once, stores new alerts, then sends pending alerts.
@@ -82,6 +85,12 @@ func (r *Runner) Cycle(ctx context.Context) (Result, error) {
 		return res, err
 	}
 	res.Notified, err = r.notifyPending(ctx)
+	if err != nil || r.Respond == nil {
+		return res, err
+	}
+	// Playbooks start only after the alert reached people, so a person
+	// always hears about an alert before anything changes in GitHub.
+	res.ActionsRun, err = r.Respond.Cycle(ctx, notifyBatch)
 	return res, err
 }
 
@@ -157,8 +166,9 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) error {
 				return nil // shutting down
 			}
 			r.Log.Error("cycle failed", "err", err)
-		} else if res.NewAlerts > 0 || res.Notified > 0 || res.RuleErrors > 0 {
-			r.Log.Info("cycle", "new_alerts", res.NewAlerts, "notified", res.Notified, "rule_errors", res.RuleErrors)
+		} else if res.NewAlerts > 0 || res.Notified > 0 || res.RuleErrors > 0 || res.ActionsRun > 0 {
+			r.Log.Info("cycle", "new_alerts", res.NewAlerts, "notified", res.Notified,
+				"rule_errors", res.RuleErrors, "actions_run", res.ActionsRun)
 		}
 		// select waits for whichever happens first: shutdown or the next tick.
 		select {
