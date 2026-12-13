@@ -8,6 +8,7 @@ Each script performs one attack scenario in the sandbox org, so a rule only coun
 | `s2_secret_exfil.sh` | A workflow step sends a secret with curl | Codecov (2021) | MIM-002 | Run live, 10 of 10 detected (2026-12-12) |
 | `s3_pr_target_checkout.sh` | A `pull_request_target` workflow checks out PR code | Poisoned pipeline execution | MIM-004 | Run live, 10 of 10 detected (2026-12-12) |
 | `s4_weaken_branch_protection.sh` | Required reviews on the default branch drop to 0 | Review bypass | MIM-003 | Run live, 10 of 10 detected (2026-12-12) |
+| `s5_deploy_key.sh` | A deploy key with write access is added | Persistence after a token leak | MIM-005 | Not run live yet |
 
 ## Safety
 
@@ -16,11 +17,11 @@ Each script performs one attack scenario in the sandbox org, so a rule only coun
   - the repo is in that org
   - GitHub answers with the same repo name (not a renamed or moved repo)
   - the repo carries the `mimamori-sandbox` topic, which `scripts/setup-sandbox.sh` adds
-- **Always cleaned up.** An `EXIT` trap deletes the attack branch, or restores branch protection, even when a step fails or you press Ctrl+C.
+- **Always cleaned up.** An `EXIT` trap deletes the attack branch, restores branch protection, or deletes the deploy key, even when a step fails or you press Ctrl+C.
 - **Nothing runs.** S1 and S2 workflows trigger only on `workflow_dispatch`. S3 must keep `pull_request_target`, because that is what MIM-004 looks for, so its job has `if: false`. All of them have `permissions: {}`.
-- **No real secret.** `CANARY_TOKEN` in S2 is never created, so it is empty, and `example.invalid` never resolves.
+- **No real secret.** `CANARY_TOKEN` in S2 is never created, so it is empty, and `example.invalid` never resolves. The S5 key pair is made fresh in a temporary directory, never used, and deleted with it.
 - **Your login, not the collector token.** The scripts unset `GITHUB_TOKEN`, so `gh` uses your login rather than the collector's read-only token from `.env`.
-- **Tested offline.** `internal/rules/attacks_test.go` sends each workflow in `workflows/` through the real normalizer and every rule, and checks that it fires its own rule and no other.
+- **Tested offline.** `internal/rules/attacks_test.go` sends the webhook each script causes (each workflow in `workflows/`, and the S5 deploy key) through the real normalizer and every rule, and checks that it fires its own rule and no other.
 
 ## Before the first run
 
@@ -50,6 +51,7 @@ attacks/s1_unpinned_action.sh web
 attacks/s2_secret_exfil.sh web
 attacks/s3_pr_target_checkout.sh web
 attacks/s4_weaken_branch_protection.sh web
+attacks/s5_deploy_key.sh web
 ```
 
 Each script prints what it did and which alert to expect, waits 30 seconds, then cleans up. To measure detection rate and time to detect over many runs, use `scripts/measure.sh`.

@@ -1,0 +1,8 @@
+{
+  "expect": "alert",
+  "description": "A deploy key with write access is added to web",
+  "events": [
+    {"event_type": "github.deploy_key", "action": "created", "repo": "mimamori-sandbox/web",
+     "actor": "mallory", "target": "ci-deploy", "changed_field": "read_only", "new_value": "false"}
+  ]
+}

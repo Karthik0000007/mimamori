@@ -45,6 +45,8 @@ func (n *Normalizer) Normalize(ctx context.Context, d Delivery) ([]store.Event, 
 		evs, err = n.push(ctx, d)
 	case "branch_protection_rule":
 		evs, err = branchProtection(d)
+	case "deploy_key":
+		evs, err = deployKey(d)
 	default:
 		return nil, nil
 	}
@@ -247,6 +249,44 @@ func branchProtection(d Delivery) ([]store.Event, error) {
 		evs = append(evs, e)
 	}
 	return evs, nil
+}
+
+type deployKeyPayload struct {
+	Action string `json:"action"` // "created" or "deleted"
+	Key    struct {
+		Title     string `json:"title"`
+		ReadOnly  *bool  `json:"read_only"` // pointer: tells "false" apart from "missing"
+		CreatedAt string `json:"created_at"`
+	} `json:"key"`
+	Repository struct {
+		FullName string `json:"full_name"`
+	} `json:"repository"`
+	Sender sender `json:"sender"`
+}
+
+// deployKey emits one row per deploy key added to or removed from a repo.
+// new_value is "true" for a read-only key and "false" for a key that can push.
+// The public key itself is not stored: it is not needed to triage the alert.
+func deployKey(d Delivery) ([]store.Event, error) {
+	var p deployKeyPayload
+	if err := json.Unmarshal(d.Body, &p); err != nil {
+		return nil, fmt.Errorf("%w: deploy_key: %v", ErrBadPayload, err)
+	}
+	readOnly := ""
+	if p.Key.ReadOnly != nil {
+		readOnly = strconv.FormatBool(*p.Key.ReadOnly)
+	}
+	return []store.Event{{
+		EventType:    "github.deploy_key",
+		Action:       p.Action,
+		Actor:        p.Sender.Login,
+		ActorType:    p.Sender.Type,
+		Repo:         p.Repository.FullName,
+		Target:       p.Key.Title,
+		ChangedField: "read_only",
+		NewValue:     readOnly,
+		TS:           rfc3339(p.Key.CreatedAt),
+	}}, nil
 }
 
 // jsonText renders a JSON value as column text: strings without quotes,

@@ -46,6 +46,7 @@ flowchart LR
 | [MIM-002](rules/MIM-002-secret-sent-to-network) | S2: シークレットを外に送る（Codecov、2021年） | 追加された行に `secrets.` と curl などの通信コマンドが両方ある | high | T1567 |
 | [MIM-003](rules/MIM-003-branch-protection-weakened) | S4: レビューを回避する | ブランチ保護が削除された、または弱くなった | high | T1562 |
 | [MIM-004](rules/MIM-004-pull-request-target-checkout) | S3: Poisoned Pipeline Execution | `pull_request_target` のワークフローが、PR のコードをチェックアウトする | high | T1195.002 |
+| [MIM-005](rules/MIM-005-write-deploy-key) | S5: デプロイキーで侵入を続ける | 書き込みできるデプロイキーがリポジトリに追加された | high | T1098 |
 
 信頼リストは [config/trusted_action_owners.txt](config/trusted_action_owners.txt) です。ルールごとに、[runbooks/](runbooks) にランブックがあります。シナリオごとに、[attacks/](attacks) にスクリプトがあります。
 
@@ -166,6 +167,6 @@ runbooks/MIM-NNN.md
 | `internal/` | normalize（webhook からイベントへ）、workflow（YAML の解析）、rules、alerts、notify、respond（プレイブック）、store |
 | `db/` | `schema.sql` と Grafana 用の読み取り専用ロール |
 | `rules/`、`runbooks/`、`playbooks/`、`config/` | 検知ルール、ランブック、プレイブック、信頼するアクションの所有者 |
-| `attacks/` | 攻撃スクリプト S1〜S4 とワークフローのファイル |
+| `attacks/` | 攻撃スクリプト S1〜S5 とワークフローのファイル |
 | `scripts/` | サンドボックスの準備と測定 |
 | `grafana/` | データソースとダッシュボードの設定 |

@@ -51,7 +51,7 @@ In GitHub, open your sandbox org, then **Settings**, **Webhooks**, **Add webhook
 - Payload URL: `https://<your-tunnel>.trycloudflare.com/webhook/github`
 - Content type: `application/json`
 - Secret: the value of `MIMAMORI_WEBHOOK_SECRET`
-- Events: choose "Let me select individual events" and tick **Pushes** and **Branch protection rules**
+- Events: choose "Let me select individual events" and tick **Pushes**, **Branch protection rules** and **Deploy keys**
 
 GitHub sends a `ping` first. The webhook's **Recent Deliveries** tab should show a 200 for it, and 202 for later deliveries.
 

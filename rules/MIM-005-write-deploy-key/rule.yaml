@@ -1,0 +1,12 @@
+id: MIM-005
+title: Deploy key with write access added
+description: >
+  A deploy key that can push was added to a repository. A write deploy key is
+  a long-lived SSH credential tied to one repo, not to a person, so it survives
+  offboarding and bypasses SSO. Attackers add one to keep push access.
+severity: high
+owner: "@Karthik0000007"
+attack: T1098
+runbook: runbooks/MIM-005.md
+false_positives:
+  - A deploy tool that must push tags or release commits, added on purpose by an admin.

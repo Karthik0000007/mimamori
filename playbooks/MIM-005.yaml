@@ -1,0 +1,6 @@
+# MIM-005: a write deploy key was added. Opening an issue is safe to do at
+# once. Deleting the key is left to a person: the issue links the runbook.
+rule_id: MIM-005
+steps:
+  - action: open_issue
+    approval: none

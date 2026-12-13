@@ -51,6 +51,8 @@ CLEANUP_BRANCH=""   # branch to delete
 RESTORE_REVIEWS=""  # required review count to put back (S4)
 RESTORE_BRANCH=""   # protected branch for RESTORE_REVIEWS
 TMP_FILE=""         # temporary file to remove
+DELETE_KEY_ID=""    # deploy key to delete (S5)
+TMP_DIR=""          # temporary directory to remove (S5 key pair)
 
 cleanup() {
   local status=$?
@@ -69,7 +71,15 @@ cleanup() {
       echo "WARNING: could not restore required reviews on $REPO:$RESTORE_BRANCH; run scripts/setup-sandbox.sh" >&2
     fi
   fi
+  if [ -n "$DELETE_KEY_ID" ]; then
+    if gh api -X DELETE "repos/$REPO/keys/$DELETE_KEY_ID" >/dev/null; then
+      say "cleanup: deleted deploy key $DELETE_KEY_ID"
+    else
+      echo "WARNING: could not delete deploy key $DELETE_KEY_ID in $REPO; delete it under Settings > Deploy keys" >&2
+    fi
+  fi
   [ -z "$TMP_FILE" ] || rm -f "$TMP_FILE"
+  [ -z "$TMP_DIR" ] || rm -rf "$TMP_DIR"
   exit "$status"
 }
 trap cleanup EXIT
