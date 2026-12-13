@@ -103,7 +103,18 @@ Approval buttons and threads need a Slack app with a bot token. In https://api.s
 
 With a bot token, the runner posts each alert, then replies in its thread with Approve and Reject buttons for every step marked `approval: required`. A click is checked in the collector (Slack signature, timestamp at most 5 minutes old, user in `SLACK_APPROVERS`) and only recorded. The runner runs approved steps on its next cycle and replaces the buttons with the result.
 
-## 10. Protect main on the Mimamori repo itself
+## 10. LLM triage (optional)
+
+Triage needs the Slack bot from section 9 and a local Ollama server (https://ollama.com):
+
+```sh
+ollama pull qwen2.5:7b   # about 4.7 GB, once
+ollama serve             # if Ollama is not already running in the background
+```
+
+The runner finds Ollama at `http://127.0.0.1:11434` and uses `qwen2.5:7b` unless `OLLAMA_URL` or `OLLAMA_MODEL` say otherwise. Each new alert gets a short summary in its thread, usually within a minute on a laptop CPU. If Ollama is not running, the thread says "Triage unavailable" and alerting carries on. Set `MIMAMORI_TRIAGE=off` to turn triage off.
+
+## 11. Protect main on the Mimamori repo itself
 
 After the first push, require a pull request and a green `check` job (the job in `.github/workflows/ci.yml`) before anything merges to `main`:
 
