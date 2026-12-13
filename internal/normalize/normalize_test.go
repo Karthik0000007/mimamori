@@ -132,6 +132,43 @@ func TestDeployKey(t *testing.T) {
 	}
 }
 
+func TestPackageScripts(t *testing.T) {
+	oldPkg := `{"name":"web","scripts":{"build":"tsc","test":"jest"},"dependencies":{"install":"^0.13.0"}}`
+	newPkg := `{
+  "name": "web",
+  "scripts": {"build": "tsc -p .", "postinstall": "node setup.js"},
+  "dependencies": {"install": "^0.14.0", "left-pad": "1.3.0"}
+}`
+	files := fakeFiles{
+		"package.json@" + before:             oldPkg,
+		"package.json@" + after:              newPkg,
+		"packages/api/package.json@" + after: `not json`,
+	}
+	body := `{"ref":"refs/heads/main","before":"` + before + `","after":"` + after + `",
+		"repository":{"full_name":"mimamori-sandbox/web"},"sender":{"login":"mallory","type":"User"},
+		"commits":[{"added":["packages/api/package.json"],"modified":["package.json","README.md"]}]}`
+	evs, err := (&Normalizer{Files: files}).Normalize(context.Background(), Delivery{
+		ID: "d7", Event: "push", Body: []byte(body), ReceivedAt: received,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range evs {
+		got = append(got, e.EventType+" "+e.Target+" "+e.Action+" "+e.ChangedField+" ["+e.OldValue+"] ["+e.NewValue+"]")
+	}
+	// The dependency named "install" changed, but it is not a script, so no
+	// row; the unparseable package gives no rows either.
+	want := []string{
+		"package.script_changed package.json changed build [tsc] [tsc -p .]",
+		"package.script_changed package.json added postinstall [] [node setup.js]",
+		"package.script_changed package.json removed test [jest] []",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 func TestUnknownEventIsIgnored(t *testing.T) {
 	evs, err := (&Normalizer{}).Normalize(context.Background(), Delivery{ID: "d3", Event: "star", Body: []byte(`{}`)})
 	if err != nil || len(evs) != 0 {

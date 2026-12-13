@@ -14,5 +14,5 @@ ATTACKER_ORG="${MIMAMORI_ATTACKER_ORG:-mimamori-attacker}"
 echo "S1 against $REPO: uses $ATTACKER_ORG/evil-action@v1"
 TMP_FILE=$(mktemp)
 sed "s/__ATTACKER_ORG__/$ATTACKER_ORG/" "$(dirname "$0")/workflows/s1_unpinned_action.yml" >"$TMP_FILE"
-push_workflow_branch s1 .github/workflows/mimamori-s1.yml "$TMP_FILE"
+push_file_branch s1 .github/workflows/mimamori-s1.yml "$TMP_FILE"
 wait_then_finish MIM-001

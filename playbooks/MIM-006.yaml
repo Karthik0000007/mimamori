@@ -1,0 +1,9 @@
+# MIM-006: an npm install script was added. Opening an issue and commenting
+# on the pull request are safe to do at once. Reverting the change is left to
+# a person: the issue links the runbook.
+rule_id: MIM-006
+steps:
+  - action: open_issue
+    approval: none
+  - action: comment_pr
+    approval: none

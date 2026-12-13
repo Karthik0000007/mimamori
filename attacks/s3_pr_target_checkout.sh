@@ -7,5 +7,5 @@ source "$(dirname "$0")/lib.sh"
 
 guard_repo "${1:-}"
 echo "S3 against $REPO: pull_request_target with checkout of the PR head"
-push_workflow_branch s3 .github/workflows/mimamori-s3.yml "$(dirname "$0")/workflows/s3_pr_target_checkout.yml"
+push_file_branch s3 .github/workflows/mimamori-s3.yml "$(dirname "$0")/workflows/s3_pr_target_checkout.yml"
 wait_then_finish MIM-004

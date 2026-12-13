@@ -1,0 +1,8 @@
+{
+  "expect": "no_alert",
+  "description": "A postinstall script is removed (cleanup, not an attack)",
+  "events": [
+    {"event_type": "package.script_changed", "action": "removed", "repo": "mimamori-sandbox/web",
+     "target": "package.json", "changed_field": "postinstall", "old_value": "node setup.js", "new_value": ""}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "expect": "no_alert",
+  "description": "New build and test scripts, which npm install does not run",
+  "events": [
+    {"event_id": "a", "event_type": "package.script_changed", "action": "added", "repo": "mimamori-sandbox/web",
+     "target": "package.json", "changed_field": "build", "new_value": "tsc -p ."},
+    {"event_id": "b", "event_type": "package.script_changed", "action": "changed", "repo": "mimamori-sandbox/web",
+     "target": "package.json", "changed_field": "test", "old_value": "jest", "new_value": "jest --ci"},
+    {"event_id": "c", "event_type": "package.script_changed", "action": "added", "repo": "mimamori-sandbox/web",
+     "target": "package.json", "changed_field": "PostInstall", "new_value": "node setup.js"}
+  ]
+}

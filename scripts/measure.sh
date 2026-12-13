@@ -33,8 +33,9 @@ S2|s2_secret_exfil|MIM-002|e.ref LIKE 'refs/heads/attack/s2-%'
 S3|s3_pr_target_checkout|MIM-004|e.ref LIKE 'refs/heads/attack/s3-%'
 S4|s4_weaken_branch_protection|MIM-003|e.changed_field = 'required_approving_review_count'
 S5|s5_deploy_key|MIM-005|e.target LIKE 'mimamori-s5-%'
+S6|s6_postinstall|MIM-006|e.ref LIKE 'refs/heads/attack/s6-%'
 "
-SCENARIOS="${SCENARIOS:-S1 S2 S3 S4 S5}"
+SCENARIOS="${SCENARIOS:-S1 S2 S3 S4 S5 S6}"
 
 START=$(date -u +%Y-%m-%dT%H:%M:%SZ) # same text format as the database
 declare -A OK=() # successful runs per scenario
